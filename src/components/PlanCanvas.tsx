@@ -1,0 +1,443 @@
+import { useEffect, useRef } from "react";
+import { drawPlan, type View } from "@/components/drawPlan";
+import { boundsOfWalls, snapPointer, snapValue, type SnapKind } from "@/lib/geometry";
+import { hitTest } from "@/lib/hit";
+import { addWall, clampOpening, floorOf, moveVertex, overlaps, placeOpening, translateWall, withWalls } from "@/lib/project";
+import { findRooms } from "@/lib/rooms";
+import type { FloorPlan, Point } from "@/lib/types";
+import { useEditor } from "@/state/editor-context";
+import { Button } from "@/components/ui/button";
+
+type Drag =
+  | { kind: "draw"; pointerId: number; start: Point }
+  | { kind: "pan"; pointerId: number; x: number; y: number }
+  | { kind: "wall"; pointerId: number; wallId: string; origin: Point; snapshot: FloorPlan }
+  | { kind: "vertex"; pointerId: number; from: Point; snapshot: FloorPlan }
+  | { kind: "opening"; pointerId: number; openingId: string; snapshot: FloorPlan }
+  | { kind: "pending"; pointerId: number; x: number; y: number; world: Point; hit: ReturnType<typeof hitTest> };
+
+export function PlanCanvas() {
+  const editor = useEditor();
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const viewRef = useRef<View>({ scale: 0.04, x: 40, y: 40 });
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const pinchRef = useRef<{ dist: number; scale: number; midX: number; midY: number; ox: number; oy: number } | null>(null);
+  const dragRef = useRef<Drag | null>(null);
+  const draftRef = useRef<{ a: Point; b: Point; kind: SnapKind } | null>(null);
+  const previewRef = useRef<FloorPlan | null>(null);
+  const editorRef = useRef(editor);
+
+  const redraw = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const current = editorRef.current;
+    const project = current.project;
+    const real = floorOf(project);
+    const floor = previewRef.current ?? real;
+    const other = project.floors[project.activeFloor === 1 ? 1 : 0];
+    drawPlan(canvas, {
+      floor,
+      ghost: current.showGhost ? other.walls : [],
+      rooms: findRooms(floor.walls),
+      selection: current.selection,
+      draft: draftRef.current,
+      grid: current.grid,
+      view: viewRef.current,
+    });
+  };
+
+  const fit = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const walls = floorOf(editorRef.current.project).walls;
+    const bounds = boundsOfWalls(walls, walls.length ? 900 : 0);
+    const width = canvas.clientWidth;
+    const height = canvas.clientHeight;
+    if (width < 2 || height < 2) return;
+    const worldW = Math.max(1000, bounds.maxX - bounds.minX);
+    const worldH = Math.max(1000, bounds.maxY - bounds.minY);
+    const scale = Math.min((width - 72) / worldW, (height - 88) / worldH);
+    viewRef.current.scale = Math.min(0.35, Math.max(0.004, scale));
+    const cx = (bounds.minX + bounds.maxX) / 2;
+    const cy = (bounds.minY + bounds.maxY) / 2;
+    viewRef.current.x = width / 2 - cx * viewRef.current.scale;
+    viewRef.current.y = height / 2 - cy * viewRef.current.scale;
+    redraw();
+  };
+
+  const zoomAt = (sx: number, sy: number, factor: number) => {
+    const view = viewRef.current;
+    const next = Math.min(0.35, Math.max(0.004, view.scale * factor));
+    const worldX = (sx - view.x) / view.scale;
+    const worldY = (sy - view.y) / view.scale;
+    view.scale = next;
+    view.x = sx - worldX * next;
+    view.y = sy - worldY * next;
+    redraw();
+  };
+
+  useEffect(() => {
+    editorRef.current = editor;
+    redraw();
+  });
+
+  useEffect(() => {
+    fit();
+    // fit when the editor asks, or the first time a floor's contents are replaced
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editor.fitToken]);
+
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+    let lastWidth = 0;
+    const observer = new ResizeObserver(() => {
+      const canvas = canvasRef.current;
+      if (!canvas || canvas.clientWidth < 2) return;
+      if (Math.abs(canvas.clientWidth - lastWidth) > 80) {
+        lastWidth = canvas.clientWidth;
+        fit();
+        return;
+      }
+      redraw();
+    });
+    observer.observe(wrap);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      zoomAt(event.clientX - rect.left, event.clientY - rect.top, event.deltaY < 0 ? 1.08 : 0.92);
+    };
+    canvas.addEventListener("wheel", onWheel, { passive: false });
+    return () => canvas.removeEventListener("wheel", onWheel);
+  }, []);
+
+  const worldFromEvent = (event: { clientX: number; clientY: number }): Point => {
+    const canvas = canvasRef.current!;
+    const rect = canvas.getBoundingClientRect();
+    const view = viewRef.current;
+    return {
+      x: (event.clientX - rect.left - view.x) / view.scale,
+      y: (event.clientY - rect.top - view.y) / view.scale,
+    };
+  };
+
+  const guidesOf = (floor: FloorPlan) => floor.walls.map((wall) => ({ a: wall.a, b: wall.b }));
+
+  const onPointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    if (event.button === 2) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointers.current.size >= 2) {
+      beginPinch();
+      return;
+    }
+    if (event.button === 1 || event.altKey) {
+      dragRef.current = { kind: "pan", pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+      return;
+    }
+    const current = editorRef.current;
+    const floor = floorOf(current.project);
+    const world = worldFromEvent(event);
+    if (current.tool === "wall") {
+      const snapped = snapPointer(world, current.grid, viewRef.current.scale, guidesOf(floor), null);
+      draftRef.current = { a: snapped.point, b: snapped.point, kind: snapped.kind };
+      dragRef.current = { kind: "draw", pointerId: event.pointerId, start: snapped.point };
+      redraw();
+      return;
+    }
+    const rooms = findRooms(floor.walls);
+    dragRef.current = {
+      kind: "pending",
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      world,
+      hit: hitTest(world, floor, rooms, viewRef.current.scale, {
+        vertices: current.tool === "select",
+      }),
+    };
+  };
+
+  const onPointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!pointers.current.has(event.pointerId)) return;
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointers.current.size >= 2) {
+      movePinch();
+      return;
+    }
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const current = editorRef.current;
+    const floor = floorOf(current.project);
+    const world = worldFromEvent(event);
+
+    if (drag.kind === "pan") {
+      viewRef.current.x += event.clientX - drag.x;
+      viewRef.current.y += event.clientY - drag.y;
+      drag.x = event.clientX;
+      drag.y = event.clientY;
+      redraw();
+      return;
+    }
+
+    if (drag.kind === "draw") {
+      const snapped = snapPointer(
+        world,
+        current.grid,
+        viewRef.current.scale,
+        guidesOf(floor),
+        current.ortho ? drag.start : null,
+      );
+      draftRef.current = { a: drag.start, b: snapped.point, kind: snapped.kind };
+      redraw();
+      return;
+    }
+
+    if (drag.kind === "pending") {
+      if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 8) return;
+      const hit = drag.hit;
+      if (current.tool === "select" && hit?.type === "vertex") {
+        dragRef.current = { kind: "vertex", pointerId: drag.pointerId, from: hit.point, snapshot: floor };
+      } else if (current.tool === "select" && hit?.type === "opening") {
+        dragRef.current = { kind: "opening", pointerId: drag.pointerId, openingId: hit.id, snapshot: floor };
+      } else if (current.tool === "select" && hit?.type === "wall") {
+        dragRef.current = { kind: "wall", pointerId: drag.pointerId, wallId: hit.id, origin: drag.world, snapshot: floor };
+      } else {
+        dragRef.current = { kind: "pan", pointerId: drag.pointerId, x: event.clientX, y: event.clientY };
+      }
+      onPointerMove(event);
+      return;
+    }
+
+    if (drag.kind === "wall") {
+      const wall = drag.snapshot.walls.find((item) => item.id === drag.wallId);
+      if (!wall) return;
+      const length = Math.hypot(wall.b.x - wall.a.x, wall.b.y - wall.a.y);
+      const dir = { x: (wall.b.x - wall.a.x) / length, y: (wall.b.y - wall.a.y) / length };
+      const normal = { x: -dir.y, y: dir.x };
+      const delta = { x: world.x - drag.origin.x, y: world.y - drag.origin.y };
+      const amount = snapValue(delta.x * normal.x + delta.y * normal.y, current.grid);
+      const moved = translateWall(drag.snapshot.walls, drag.wallId, { x: normal.x * amount, y: normal.y * amount });
+      previewRef.current = moved ? withWalls(drag.snapshot, moved) : drag.snapshot;
+      redraw();
+      return;
+    }
+
+    if (drag.kind === "vertex") {
+      const snapped = snapPointer(
+        world,
+        current.grid,
+        viewRef.current.scale,
+        drag.snapshot.walls.map((wall) => ({ a: wall.a, b: wall.b })),
+        null,
+        drag.from,
+      );
+      const moved = moveVertex(drag.snapshot.walls, drag.from, snapped.point);
+      previewRef.current = moved ? withWalls(drag.snapshot, moved) : drag.snapshot;
+      redraw();
+      return;
+    }
+
+    if (drag.kind === "opening") {
+      const opening = drag.snapshot.openings.find((item) => item.id === drag.openingId);
+      const wall = drag.snapshot.walls.find((item) => item.id === opening?.wallId);
+      if (!opening || !wall) return;
+      const length = Math.hypot(wall.b.x - wall.a.x, wall.b.y - wall.a.y);
+      const abx = wall.b.x - wall.a.x;
+      const aby = wall.b.y - wall.a.y;
+      const t = ((world.x - wall.a.x) * abx + (world.y - wall.a.y) * aby) / (length * length);
+      const offset = snapValue(t * length, current.grid);
+      const fitted = clampOpening({ ...opening, offset }, wall, drag.snapshot.storyHeight);
+      if (fitted && !overlaps(fitted, drag.snapshot.openings)) {
+        previewRef.current = {
+          ...drag.snapshot,
+          openings: drag.snapshot.openings.map((item) => (item.id === opening.id ? fitted : item)),
+        };
+      }
+      redraw();
+    }
+  };
+
+  const onPointerUp = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    pointers.current.delete(event.pointerId);
+    if (pointers.current.size < 2) pinchRef.current = null;
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    const current = editorRef.current;
+    const floor = floorOf(current.project);
+
+    if (drag.kind === "draw") {
+      const draft = draftRef.current;
+      draftRef.current = null;
+      if (draft) {
+        const result = addWall(floor, draft.a, draft.b, current.defaultThickness);
+        if (typeof result === "string") {
+          const length = Math.hypot(draft.b.x - draft.a.x, draft.b.y - draft.a.y);
+          if (length > 12) current.showToast(result);
+        } else {
+          current.applyFloor(result);
+          navigator.vibrate?.(8);
+        }
+      }
+      redraw();
+      return;
+    }
+
+    if (drag.kind === "pending") {
+      const hit = drag.hit;
+      if (current.tool === "door" || current.tool === "window") {
+        if (hit?.type === "opening") current.select({ type: "opening", id: hit.id });
+        else if (hit?.type === "wall") {
+          const result = placeOpening(floor, hit.id, hit.offset, current.tool);
+          if (typeof result === "string") current.showToast(result);
+          else {
+            current.applyFloor(result.floor, { selection: { type: "opening", id: result.id } });
+            current.setTool("select");
+          }
+        } else current.showToast("请点在墙身上。");
+      } else if (hit?.type === "vertex") current.select({ type: "wall", id: hit.wallId });
+      else if (hit?.type === "opening") current.select({ type: "opening", id: hit.id });
+      else if (hit?.type === "wall") current.select({ type: "wall", id: hit.id });
+      else if (hit?.type === "room") current.select({ type: "room", key: hit.key });
+      else current.select(null);
+      redraw();
+      return;
+    }
+
+    if (drag.kind === "wall" || drag.kind === "vertex" || drag.kind === "opening") {
+      const preview = previewRef.current;
+      previewRef.current = null;
+      if (preview && JSON.stringify(preview) !== JSON.stringify(drag.snapshot)) {
+        const keep = drag.kind === "opening"
+          ? { type: "opening" as const, id: drag.openingId }
+          : drag.kind === "wall"
+            ? { type: "wall" as const, id: drag.wallId }
+            : current.selection;
+        current.applyFloor(preview, { selection: keep });
+      }
+      redraw();
+    }
+  };
+
+  const beginPinch = () => {
+    const pts = [...pointers.current.values()];
+    if (pts.length < 2) return;
+    draftRef.current = null;
+    previewRef.current = null;
+    dragRef.current = null;
+    const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    const view = viewRef.current;
+    pinchRef.current = {
+      dist: Math.max(dist, 1),
+      scale: view.scale,
+      midX: (pts[0].x + pts[1].x) / 2,
+      midY: (pts[0].y + pts[1].y) / 2,
+      ox: view.x,
+      oy: view.y,
+    };
+  };
+
+  const movePinch = () => {
+    const pinch = pinchRef.current;
+    const canvas = canvasRef.current;
+    if (!pinch || !canvas) return;
+    const pts = [...pointers.current.values()];
+    if (pts.length < 2) return;
+    const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    const midX = (pts[0].x + pts[1].x) / 2;
+    const midY = (pts[0].y + pts[1].y) / 2;
+    const rect = canvas.getBoundingClientRect();
+    const localMidX = pinch.midX - rect.left;
+    const localMidY = pinch.midY - rect.top;
+    const nextScale = Math.min(0.35, Math.max(0.004, pinch.scale * (dist / pinch.dist)));
+    const worldX = (localMidX - pinch.ox) / pinch.scale;
+    const worldY = (localMidY - pinch.oy) / pinch.scale;
+    const nowX = midX - rect.left;
+    const nowY = midY - rect.top;
+    viewRef.current.scale = nextScale;
+    viewRef.current.x = nowX - worldX * nextScale;
+    viewRef.current.y = nowY - worldY * nextScale;
+    redraw();
+  };
+
+  const active = floorOf(editor.project);
+  const bounds = boundsOfWalls(active.walls, 0);
+  const hasWalls = active.walls.length > 0;
+  const otherHasWalls = editor.project.floors[editor.project.activeFloor === 1 ? 1 : 0].walls.length > 0;
+  const showCoach = !editor.coachSeen && editor.project.floors.every((floor) => floor.walls.length === 0);
+
+  return (
+    <div ref={wrapRef} className="plan-stage absolute inset-0">
+      <canvas
+        ref={canvasRef}
+        className="h-full w-full touch-none"
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        onContextMenu={(event) => event.preventDefault()}
+      />
+      <div className="pointer-events-none absolute inset-0">
+        <div className="absolute top-3 left-3 rounded-2xl bg-white/92 px-3 py-2 shadow-sm ring-1 ring-black/5">
+          {hasWalls ? (
+            <>
+              <div className="text-sm font-bold">面宽 {meters(bounds.maxX - bounds.minX)} · 进深 {meters(bounds.maxY - bounds.minY)}</div>
+              <div className="text-[11px] text-muted-foreground">墙中线 · 上方为北</div>
+            </>
+          ) : (
+            <div className="text-sm font-bold">上方为北</div>
+          )}
+        </div>
+        <div className="absolute top-3 right-3 flex h-12 w-12 flex-col items-center justify-center rounded-full bg-white/92 text-xs font-bold shadow-sm ring-1 ring-black/5">
+          <span className="text-base leading-none">北</span>
+          <span className="-mt-0.5 text-[10px]">↑</span>
+        </div>
+        <div className="pointer-events-auto absolute right-3 bottom-3 flex flex-col gap-2">
+          <Button type="button" variant="outline" className="step-btn bg-white" onClick={() => zoomAt(centerOf(canvasRef.current).x, centerOf(canvasRef.current).y, 1.2)} aria-label="放大">＋</Button>
+          <Button type="button" variant="outline" className="step-btn bg-white" onClick={() => zoomAt(centerOf(canvasRef.current).x, centerOf(canvasRef.current).y, 1 / 1.2)} aria-label="缩小">－</Button>
+          <Button type="button" variant="outline" className="h-11 rounded-xl bg-white px-3 font-bold" onClick={fit}>适应</Button>
+        </div>
+
+        {showCoach ? (
+          <div className="pointer-events-auto absolute inset-x-3 top-20 rounded-3xl bg-white p-4 shadow-lg ring-1 ring-black/5">
+            <div className="text-lg font-bold">从一面墙开始</div>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">
+              点下面的「画墙」，按住起点拖到终点。墙会自动拐成直角，默认厚 240 毫米。围成一圈，中间就是房间。
+            </p>
+            <div className="mt-3 flex gap-2">
+              <Button type="button" className="tool-btn flex-1" onClick={editor.loadExample}>先看示例房子</Button>
+              <Button type="button" variant="outline" className="tool-btn flex-1 bg-white" onClick={editor.dismissCoach}>我来画</Button>
+            </div>
+          </div>
+        ) : null}
+
+        {!hasWalls && !showCoach ? (
+          <div className="pointer-events-none absolute inset-x-4 top-20 rounded-2xl bg-white/92 px-4 py-3 text-sm leading-6 shadow-sm ring-1 ring-black/5">
+            {editor.project.activeFloor === 2 && otherHasWalls
+              ? editor.showGhost
+                ? "二层还是空的。绿色淡影是一层，可以照着描，也可以在「更多」里把一层复制上来。"
+                : "二层还是空的。可以在「更多」里把一层复制上来。"
+              : "这一层还没有墙。点「画墙」，在格子上按住拖动。"}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function meters(mm: number): string {
+  return `${(mm / 1000).toFixed(2)}m`;
+}
+
+function centerOf(canvas: HTMLCanvasElement | null): Point {
+  if (!canvas) return { x: 0, y: 0 };
+  return { x: canvas.clientWidth / 2, y: canvas.clientHeight / 2 };
+}

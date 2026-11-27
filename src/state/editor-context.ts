@@ -1,0 +1,78 @@
+import { createContext, useContext, type MutableRefObject } from "react";
+import type { HouseViewApi } from "@/lib/view-api";
+import type { FloorId, FloorPlan, Mode, Opening, Project, Selection, Tool } from "@/lib/types";
+
+export type ConfirmState = {
+  title: string;
+  body: string;
+  confirmLabel: string;
+  destructive?: boolean;
+  action: () => void;
+};
+
+export type ApplyOptions = {
+  selection?: Selection;
+  coalesce?: string;
+  toast?: string;
+};
+
+export type EditorContextValue = {
+  project: Project;
+  tool: Tool;
+  mode: Mode;
+  selection: Selection;
+  grid: number;
+  ortho: boolean;
+  defaultThickness: number;
+  showGhost: boolean;
+  coachSeen: boolean;
+  moreOpen: boolean;
+  toast: string | null;
+  canUndo: boolean;
+  canRedo: boolean;
+  fitToken: number;
+  confirm: ConfirmState | null;
+  viewFloors: "all" | "current";
+  viewApi: MutableRefObject<HouseViewApi | null>;
+  setTool: (tool: Tool) => void;
+  setMode: (mode: Mode) => void;
+  setFloor: (level: FloorId) => void;
+  undo: () => void;
+  redo: () => void;
+  select: (selection: Selection) => void;
+  applyFloor: (floor: FloorPlan, options?: ApplyOptions) => void;
+  replaceProject: (project: Project, toast?: string) => void;
+  nudgeStory: (delta: number) => void;
+  deleteSelection: () => void;
+  setRoomName: (key: string, name: string) => void;
+  patchOpening: (id: string, recipe: (opening: Opening) => Partial<Opening>, coalesce: string) => void;
+  nudgeWallThickness: (id: string, delta: number) => void;
+  nudgeWallLength: (id: string, delta: number) => void;
+  setGrid: (grid: number) => void;
+  setOrtho: (ortho: boolean) => void;
+  setDefaultThickness: (thickness: number) => void;
+  applyThicknessToFloor: () => void;
+  setShowGhost: (show: boolean) => void;
+  setMoreOpen: (open: boolean) => void;
+  dismissCoach: () => void;
+  loadExample: () => void;
+  copyActiveFloor: () => void;
+  clearActiveFloor: () => void;
+  clearAll: () => void;
+  exportFile: () => void;
+  copyShareText: () => Promise<void>;
+  importText: (text: string) => void;
+  requestFit: () => void;
+  showToast: (text: string) => void;
+  askConfirm: (confirm: ConfirmState) => void;
+  closeConfirm: () => void;
+  setViewFloors: (mode: "all" | "current") => void;
+};
+
+export const EditorContext = createContext<EditorContextValue | null>(null);
+
+export function useEditor(): EditorContextValue {
+  const value = useContext(EditorContext);
+  if (!value) throw new Error("编辑器还没有准备好");
+  return value;
+}

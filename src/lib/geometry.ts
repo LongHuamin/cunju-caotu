@@ -1,0 +1,332 @@
+import type { Point } from "@/lib/types";
+
+export function dist(a: Point, b: Point): number {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+export function add(a: Point, b: Point): Point {
+  return { x: a.x + b.x, y: a.y + b.y };
+}
+
+export function sub(a: Point, b: Point): Point {
+  return { x: a.x - b.x, y: a.y - b.y };
+}
+
+export function mul(a: Point, scale: number): Point {
+  return { x: a.x * scale, y: a.y * scale };
+}
+
+export function dot(a: Point, b: Point): number {
+  return a.x * b.x + a.y * b.y;
+}
+
+export function lerp(a: Point, b: Point, t: number): Point {
+  return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+}
+
+export function normalize(a: Point): Point {
+  const length = Math.hypot(a.x, a.y);
+  if (length < 1e-6) return { x: 1, y: 0 };
+  return { x: a.x / length, y: a.y / length };
+}
+
+export function roundPoint(p: Point): Point {
+  return { x: Math.round(p.x), y: Math.round(p.y) };
+}
+
+export function samePoint(a: Point, b: Point, tol = 1.5): boolean {
+  return Math.abs(a.x - b.x) <= tol && Math.abs(a.y - b.y) <= tol;
+}
+
+export function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+export function signedArea(poly: Point[]): number {
+  let area = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const j = (i + 1) % poly.length;
+    area += poly[i].x * poly[j].y - poly[j].x * poly[i].y;
+  }
+  return area / 2;
+}
+
+export function areaCentroid(poly: Point[]): Point {
+  let acc = 0;
+  let cx = 0;
+  let cy = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const j = (i + 1) % poly.length;
+    const cross = poly[i].x * poly[j].y - poly[j].x * poly[i].y;
+    acc += cross;
+    cx += (poly[i].x + poly[j].x) * cross;
+    cy += (poly[i].y + poly[j].y) * cross;
+  }
+  if (Math.abs(acc) < 1e-6) {
+    const avg = poly.reduce((sum, p) => add(sum, p), { x: 0, y: 0 });
+    return { x: avg.x / poly.length, y: avg.y / poly.length };
+  }
+  return { x: cx / (3 * acc), y: cy / (3 * acc) };
+}
+
+export function pointInPoly(p: Point, poly: Point[]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i].x;
+    const yi = poly[i].y;
+    const xj = poly[j].x;
+    const yj = poly[j].y;
+    const crosses = yi > p.y !== yj > p.y;
+    if (crosses) {
+      const x = ((xj - xi) * (p.y - yi)) / (yj - yi) + xi;
+      if (p.x < x) inside = !inside;
+    }
+  }
+  return inside;
+}
+
+export function projectPoint(
+  p: Point,
+  a: Point,
+  b: Point,
+): { point: Point; t: number; dist: number } {
+  const ab = sub(b, a);
+  const len2 = ab.x * ab.x + ab.y * ab.y;
+  if (len2 < 1e-6) {
+    return { point: { ...a }, t: 0, dist: dist(p, a) };
+  }
+  const t = clamp(dot(sub(p, a), ab) / len2, 0, 1);
+  const point = lerp(a, b, t);
+  return { point, t, dist: dist(p, point) };
+}
+
+export function snapValue(value: number, grid: number): number {
+  if (grid <= 1) return Math.round(value);
+  return Math.round(value / grid) * grid;
+}
+
+export function formatMeters(mm: number): string {
+  const sign = mm < 0 ? "-" : "";
+  return `${sign}${(Math.abs(mm) / 1000).toFixed(2)}m`;
+}
+
+export function formatArea(mm2: number): string {
+  return `${(mm2 / 1_000_000).toFixed(1)}㎡`;
+}
+
+export type Bounds = { minX: number; minY: number; maxX: number; maxY: number };
+
+export function boundsOfWalls(
+  walls: { a: Point; b: Point; thickness?: number }[],
+  pad = 0,
+): Bounds {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const wall of walls) {
+    const extra = (wall.thickness ?? 0) / 2;
+    for (const p of [wall.a, wall.b]) {
+      minX = Math.min(minX, p.x - extra);
+      minY = Math.min(minY, p.y - extra);
+      maxX = Math.max(maxX, p.x + extra);
+      maxY = Math.max(maxY, p.y + extra);
+    }
+  }
+  if (!Number.isFinite(minX)) {
+    return { minX: -1500, minY: -1500, maxX: 13000, maxY: 11000 };
+  }
+  return { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad };
+}
+
+export type SnapKind = "endpoint" | "wall" | "grid";
+
+export type SnapGuide = {
+  a: Point;
+  b: Point;
+};
+
+/** Snap a finger or cursor. When orthoAnchor is set, the result stays on a right angle. */
+export function snapPointer(
+  raw: Point,
+  grid: number,
+  scale: number,
+  guides: SnapGuide[],
+  orthoAnchor: Point | null,
+  skip: Point | null = null,
+): { point: Point; kind: SnapKind } {
+  const tol = Math.max(100, Math.min(420, 22 / Math.max(scale, 0.0001)));
+  const endpoints: Point[] = [];
+  for (const guide of guides) {
+    endpoints.push(guide.a, guide.b);
+  }
+
+  const nearestEndpoint = (p: Point, limit: number): Point | null => {
+    let best: Point | null = null;
+    let bestD = limit;
+    for (const q of endpoints) {
+      if (skip && dist(q, skip) <= 1.5) continue;
+      const d = dist(p, q);
+      if (d < bestD) {
+        bestD = d;
+        best = q;
+      }
+    }
+    return best;
+  };
+
+  if (orthoAnchor) {
+    const horizontal = Math.abs(raw.x - orthoAnchor.x) >= Math.abs(raw.y - orthoAnchor.y);
+    const candidate = horizontal
+      ? { x: snapValue(raw.x, grid), y: orthoAnchor.y }
+      : { x: orthoAnchor.x, y: snapValue(raw.y, grid) };
+
+    const end = nearestEndpoint(candidate, tol) ?? nearestEndpoint(raw, tol * 0.85);
+    if (end) {
+      if (horizontal && Math.abs(end.y - orthoAnchor.y) <= tol) {
+        return { point: roundPoint({ x: end.x, y: orthoAnchor.y }), kind: "endpoint" };
+      }
+      if (!horizontal && Math.abs(end.x - orthoAnchor.x) <= tol) {
+        return { point: roundPoint({ x: orthoAnchor.x, y: end.y }), kind: "endpoint" };
+      }
+    }
+
+    let wallHit: Point | null = null;
+    let wallD = tol;
+    for (const guide of guides) {
+      const hit = horizontal
+        ? crossHorizontal(orthoAnchor.y, guide.a, guide.b)
+        : crossVertical(orthoAnchor.x, guide.a, guide.b);
+      if (!hit) continue;
+      const d = dist(candidate, hit);
+      if (d < wallD && dist(hit, orthoAnchor) > 30) {
+        wallD = d;
+        wallHit = hit;
+      }
+    }
+    if (wallHit) return { point: roundPoint(wallHit), kind: "wall" };
+
+    const aligned = alignFreeAxis(candidate, orthoAnchor, endpoints, horizontal, Math.max(grid, tol * 0.7));
+    return { point: roundPoint(aligned), kind: "grid" };
+  }
+
+  const end = nearestEndpoint(raw, tol);
+  if (end) return { point: roundPoint(end), kind: "endpoint" };
+
+  let wallHit: Point | null = null;
+  let wallD = tol;
+  for (const guide of guides) {
+    const proj = projectPoint(raw, guide.a, guide.b);
+    if (proj.t > 0.02 && proj.t < 0.98 && proj.dist < wallD) {
+      wallD = proj.dist;
+      wallHit = proj.point;
+    }
+  }
+  if (wallHit) return { point: roundPoint(wallHit), kind: "wall" };
+
+  let point = { x: snapValue(raw.x, grid), y: snapValue(raw.y, grid) };
+  point = alignBothAxes(point, endpoints, Math.max(grid, tol * 0.55));
+  return { point: roundPoint(point), kind: "grid" };
+}
+
+function crossHorizontal(y: number, a: Point, b: Point): Point | null {
+  if (Math.abs(a.y - b.y) < 1) return null;
+  const t = (y - a.y) / (b.y - a.y);
+  if (t <= 0.012 || t >= 0.988) return null;
+  return { x: a.x + (b.x - a.x) * t, y };
+}
+
+function crossVertical(x: number, a: Point, b: Point): Point | null {
+  if (Math.abs(a.x - b.x) < 1) return null;
+  const t = (x - a.x) / (b.x - a.x);
+  if (t <= 0.012 || t >= 0.988) return null;
+  return { x, y: a.y + (b.y - a.y) * t };
+}
+
+function alignFreeAxis(
+  candidate: Point,
+  anchor: Point,
+  endpoints: Point[],
+  horizontal: boolean,
+  tol: number,
+): Point {
+  let best = Infinity;
+  let value = horizontal ? candidate.x : candidate.y;
+  for (const q of endpoints) {
+    if (dist(q, anchor) < 1) continue;
+    const next = horizontal ? q.x : q.y;
+    const d = Math.abs(next - value);
+    if (d <= tol && d < best) {
+      best = d;
+      value = next;
+    }
+  }
+  return horizontal ? { x: value, y: anchor.y } : { x: anchor.x, y: value };
+}
+
+function alignBothAxes(point: Point, endpoints: Point[], tol: number): Point {
+  let x = point.x;
+  let y = point.y;
+  let bestX = tol;
+  let bestY = tol;
+  for (const q of endpoints) {
+    const dx = Math.abs(q.x - point.x);
+    const dy = Math.abs(q.y - point.y);
+    if (dx <= bestX) {
+      bestX = dx;
+      x = q.x;
+    }
+    if (dy <= bestY) {
+      bestY = dy;
+      y = q.y;
+    }
+  }
+  return { x, y };
+}
+
+/** Inset a room polygon. Returns null when the inset would collapse. */
+export function insetPolygon(poly: Point[], amount: number): Point[] | null {
+  if (poly.length < 3 || amount <= 0) return poly.map((p) => ({ ...p }));
+  const area = signedArea(poly);
+  if (Math.abs(area) < 1) return null;
+  const sign = area >= 0 ? 1 : -1;
+  const lines: { p: Point; d: Point }[] = [];
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    const length = dist(a, b);
+    if (length < 1) continue;
+    const dx = (b.x - a.x) / length;
+    const dy = (b.y - a.y) / length;
+    lines.push({
+      p: { x: a.x + sign * -dy * amount, y: a.y + sign * dx * amount },
+      d: { x: dx, y: dy },
+    });
+  }
+  if (lines.length < 3) return null;
+  const out: Point[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const hit = lineIntersect(lines[i], lines[(i + 1) % lines.length]);
+    if (!hit) return null;
+    out.push(roundPoint(hit));
+  }
+  const nextArea = signedArea(out);
+  if (nextArea * area <= 0 || Math.abs(nextArea) < 1000) return null;
+  return out;
+}
+
+function lineIntersect(
+  a: { p: Point; d: Point },
+  b: { p: Point; d: Point },
+): Point | null {
+  const denom = a.d.x * b.d.y - a.d.y * b.d.x;
+  if (Math.abs(denom) < 1e-8) return null;
+  const t = ((b.p.x - a.p.x) * b.d.y - (b.p.y - a.p.y) * b.d.x) / denom;
+  return { x: a.p.x + a.d.x * t, y: a.p.y + a.d.y * t };
+}
+
+export function colorForKey(key: string, colors: readonly string[]): string {
+  let hash = 0;
+  for (let i = 0; i < key.length; i++) hash = (hash * 33 + key.charCodeAt(i)) >>> 0;
+  return colors[hash % colors.length] ?? colors[0];
+}
