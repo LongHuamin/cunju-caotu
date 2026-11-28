@@ -36,14 +36,35 @@ export function Inspector() {
           <li>1. 点「画墙」，按住拖出一道墙。松手后接着拖下一道，端点靠近会自动接上。</li>
           <li>2. 围成闭合的一圈，就会出现房间。点房间可以起名。</li>
           <li>3. 点「门」或「窗」，再点在墙上。点选中后可以改宽高。</li>
-          <li>4. 右上角「看3D」看整栋。画完一层，可以切到二层继续。</li>
+          <li>4. 点「多选」可以点几面墙，或框选，然后一次删除。</li>
+          <li>5. 右上角「看3D」看整栋。画完一层，可以切到二层继续。</li>
         </ol>
       </section>
     );
   }
 
+  if (selection.type === "wall" && selection.ids.length > 1) {
+    const count = selection.ids.length;
+    return (
+      <section className="space-y-3 p-3">
+        <div>
+          <h2 className="text-base font-bold">已选 {count} 面墙</h2>
+          <p className="text-xs text-muted-foreground">再点一面可以去掉。删除时，这些墙上的门和窗会一起去掉。</p>
+        </div>
+        <div className="flex gap-2">
+          <Button type="button" variant="destructive" className="h-11 flex-1 font-bold" onClick={editor.deleteSelection}>
+            删除这 {count} 面
+          </Button>
+          <Button type="button" variant="outline" className="h-11 flex-1 bg-white font-bold" onClick={() => editor.select(null)}>
+            取消选择
+          </Button>
+        </div>
+      </section>
+    );
+  }
+
   if (selection.type === "wall") {
-    const wall = floor.walls.find((item) => item.id === selection.id);
+    const wall = floor.walls.find((item) => item.id === selection.ids[0]);
     if (!wall) return null;
     const length = wallLength(wall);
     return (

@@ -1,4 +1,4 @@
-import { colorForKey, formatArea, formatMeters } from "@/lib/geometry";
+import { colorForKey, formatArea, formatMeters, parallelOffsets, type OffsetDim } from "@/lib/geometry";
 import { roomDisplayName } from "@/lib/project";
 import { ROOM_COLORS, type FloorPlan, type Opening, type Point, type Selection, type Wall } from "@/lib/types";
 import type { SnapKind } from "@/lib/geometry";
@@ -17,6 +17,7 @@ export type PlanDrawInput = {
   rooms: RoomFace[];
   selection: Selection;
   draft: { a: Point; b: Point; kind: SnapKind } | null;
+  box: { a: Point; b: Point } | null;
   grid: number;
   view: View;
 };
@@ -44,7 +45,7 @@ export function drawPlan(canvas: HTMLCanvasElement, input: PlanDrawInput) {
   for (const wall of input.ghost) drawWall(ctx, wall, view, "rgba(35,72,59,0.28)", false);
   for (const room of input.rooms) drawRoom(ctx, room, input.floor, input.selection, toScreen);
   for (const wall of input.floor.walls) {
-    const selected = input.selection?.type === "wall" && input.selection.id === wall.id;
+    const selected = wallIsSelected(input.selection, wall.id);
     drawWall(ctx, wall, view, selected ? BRICK : INK, selected);
   }
   for (const opening of input.floor.openings) {
@@ -60,15 +61,24 @@ export function drawPlan(canvas: HTMLCanvasElement, input: PlanDrawInput) {
   }
   for (const wall of input.floor.walls) drawWallLabel(ctx, wall, view, input.rooms);
   if (input.draft) drawDraft(ctx, input.draft, view);
-  if (input.selection?.type === "wall") {
-    const selectedId = input.selection.id;
-    const wall = input.floor.walls.find((item) => item.id === selectedId);
+  const singleId = input.selection?.type === "wall" && input.selection.ids.length === 1 ? input.selection.ids[0] : null;
+  if (singleId && !input.draft) {
+    const wall = input.floor.walls.find((item) => item.id === singleId);
     if (wall) {
       drawHandle(ctx, toScreen(wall.a));
       drawHandle(ctx, toScreen(wall.b));
     }
   }
+  const focus = input.draft ?? (singleId ? input.floor.walls.find((item) => item.id === singleId) : null);
+  if (focus) {
+    drawOffsets(ctx, parallelOffsets({ id: "id" in focus ? focus.id : undefined, a: focus.a, b: focus.b }, input.floor.walls), view);
+  }
+  if (input.box) drawBox(ctx, input.box, view);
   drawScaleBar(ctx, height, view.scale);
+}
+
+function wallIsSelected(selection: Selection, id: string): boolean {
+  return selection?.type === "wall" && selection.ids.includes(id);
 }
 
 function drawGrid(
@@ -313,7 +323,20 @@ function drawDraft(
   ctx.lineCap = "square";
   ctx.stroke();
   drawHandle(ctx, a);
-  if (draft.kind === "endpoint" || draft.kind === "wall") {
+  if (draft.kind === "endpoint") {
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, 18, 0, Math.PI * 2);
+    ctx.strokeStyle = BRICK;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(b.x - 11, b.y);
+    ctx.lineTo(b.x + 11, b.y);
+    ctx.moveTo(b.x, b.y - 11);
+    ctx.lineTo(b.x, b.y + 11);
+    ctx.stroke();
+    paintText(ctx, "端点", b.x, b.y - 28, 0, BRICK, 13);
+  } else if (draft.kind === "wall") {
     ctx.beginPath();
     ctx.arc(b.x, b.y, 14, 0, Math.PI * 2);
     ctx.strokeStyle = BRICK;
@@ -324,6 +347,48 @@ function drawDraft(
   if (length >= 40) {
     paintText(ctx, length < 200 ? "太短" : formatMeters(length), (a.x + b.x) / 2, (a.y + b.y) / 2 - 18, 0, BRICK, 16);
   }
+}
+
+function drawOffsets(ctx: CanvasRenderingContext2D, dims: OffsetDim[], view: View) {
+  for (const dim of dims) {
+    const a = { x: dim.from.x * view.scale + view.x, y: dim.from.y * view.scale + view.y };
+    const b = { x: dim.to.x * view.scale + view.x, y: dim.to.y * view.scale + view.y };
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const span = Math.hypot(dx, dy) || 1;
+    const ux = dx / span;
+    const uy = dy / span;
+    const px = -uy;
+    const py = ux;
+    ctx.save();
+    ctx.strokeStyle = "#1d6a78";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(a.x - ux * 7, a.y - uy * 7);
+    ctx.lineTo(b.x + ux * 7, b.y + uy * 7);
+    ctx.moveTo(a.x - px * 5, a.y - py * 5);
+    ctx.lineTo(a.x + px * 5, a.y + py * 5);
+    ctx.moveTo(b.x - px * 5, b.y - py * 5);
+    ctx.lineTo(b.x + px * 5, b.y + py * 5);
+    ctx.stroke();
+    ctx.restore();
+    paintText(ctx, formatMeters(dim.distance), (a.x + b.x) / 2 + px * 11, (a.y + b.y) / 2 + py * 11, Math.atan2(dy, dx), "#1d6a78", 14);
+  }
+}
+
+function drawBox(ctx: CanvasRenderingContext2D, box: { a: Point; b: Point }, view: View) {
+  const a = { x: box.a.x * view.scale + view.x, y: box.a.y * view.scale + view.y };
+  const b = { x: box.b.x * view.scale + view.x, y: box.b.y * view.scale + view.y };
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  ctx.save();
+  ctx.fillStyle = "rgba(163,59,36,0.12)";
+  ctx.strokeStyle = BRICK;
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([6, 4]);
+  ctx.fillRect(x, y, Math.abs(b.x - a.x), Math.abs(b.y - a.y));
+  ctx.strokeRect(x, y, Math.abs(b.x - a.x), Math.abs(b.y - a.y));
+  ctx.restore();
 }
 
 function drawHandle(ctx: CanvasRenderingContext2D, point: Point) {

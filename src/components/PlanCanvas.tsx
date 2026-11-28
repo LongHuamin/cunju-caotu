@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { drawPlan, type View } from "@/components/drawPlan";
 import { boundsOfWalls, snapPointer, snapValue, type SnapKind } from "@/lib/geometry";
-import { hitTest } from "@/lib/hit";
+import { hitTest, wallsInRect } from "@/lib/hit";
 import { addWall, clampOpening, floorOf, moveVertex, overlaps, placeOpening, translateWall, withWalls } from "@/lib/project";
 import { findRooms } from "@/lib/rooms";
 import type { FloorPlan, Point } from "@/lib/types";
@@ -14,6 +14,7 @@ type Drag =
   | { kind: "wall"; pointerId: number; wallId: string; origin: Point; snapshot: FloorPlan }
   | { kind: "vertex"; pointerId: number; from: Point; snapshot: FloorPlan }
   | { kind: "opening"; pointerId: number; openingId: string; snapshot: FloorPlan }
+  | { kind: "box"; pointerId: number; anchor: Point; current: Point; hit: ReturnType<typeof hitTest> }
   | { kind: "pending"; pointerId: number; x: number; y: number; world: Point; hit: ReturnType<typeof hitTest> };
 
 export function PlanCanvas() {
@@ -25,6 +26,8 @@ export function PlanCanvas() {
   const pinchRef = useRef<{ dist: number; scale: number; midX: number; midY: number; ox: number; oy: number } | null>(null);
   const dragRef = useRef<Drag | null>(null);
   const draftRef = useRef<{ a: Point; b: Point; kind: SnapKind } | null>(null);
+  const boxRef = useRef<{ a: Point; b: Point } | null>(null);
+  const snapKindRef = useRef<SnapKind | null>(null);
   const previewRef = useRef<FloorPlan | null>(null);
   const editorRef = useRef(editor);
 
@@ -42,6 +45,7 @@ export function PlanCanvas() {
       rooms: findRooms(floor.walls),
       selection: current.selection,
       draft: draftRef.current,
+      box: boxRef.current,
       grid: current.grid,
       view: viewRef.current,
     });
@@ -160,7 +164,7 @@ export function PlanCanvas() {
       y: event.clientY,
       world,
       hit: hitTest(world, floor, rooms, viewRef.current.scale, {
-        vertices: current.tool === "select",
+        vertices: current.tool === "select" || current.tool === "multi",
       }),
     };
   };
@@ -195,14 +199,29 @@ export function PlanCanvas() {
         guidesOf(floor),
         current.ortho ? drag.start : null,
       );
+      if (snapped.kind === "endpoint" && snapKindRef.current !== "endpoint") navigator.vibrate?.(10);
+      snapKindRef.current = snapped.kind;
       draftRef.current = { a: drag.start, b: snapped.point, kind: snapped.kind };
       redraw();
       return;
     }
 
+    if (drag.kind === "box") {
+      drag.current = world;
+      boxRef.current = { a: drag.anchor, b: world };
+      redraw();
+      return;
+    }
+
     if (drag.kind === "pending") {
-      if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 8) return;
+      if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 10) return;
       const hit = drag.hit;
+      if (current.tool === "multi") {
+        dragRef.current = { kind: "box", pointerId: drag.pointerId, anchor: drag.world, current: world, hit: drag.hit };
+        boxRef.current = { a: drag.world, b: world };
+        redraw();
+        return;
+      }
       if (current.tool === "select" && hit?.type === "vertex") {
         dragRef.current = { kind: "vertex", pointerId: drag.pointerId, from: hit.point, snapshot: floor };
       } else if (current.tool === "select" && hit?.type === "opening") {
@@ -277,6 +296,7 @@ export function PlanCanvas() {
     if (drag.kind === "draw") {
       const draft = draftRef.current;
       draftRef.current = null;
+      snapKindRef.current = null;
       if (draft) {
         const result = addWall(floor, draft.a, draft.b, current.defaultThickness);
         if (typeof result === "string") {
@@ -291,8 +311,28 @@ export function PlanCanvas() {
       return;
     }
 
+    if (drag.kind === "box") {
+      boxRef.current = null;
+      const moved = Math.hypot(drag.current.x - drag.anchor.x, drag.current.y - drag.anchor.y) * viewRef.current.scale;
+      if (moved < 28) {
+        const wallId = drag.hit?.type === "wall" ? drag.hit.id : drag.hit?.type === "vertex" ? drag.hit.wallId : null;
+        if (wallId) current.toggleWall(wallId);
+      } else {
+        const ids = wallsInRect(floor.walls, drag.anchor, drag.current);
+        if (ids.length > 0) current.addWalls(ids);
+      }
+      redraw();
+      return;
+    }
+
     if (drag.kind === "pending") {
       const hit = drag.hit;
+      if (current.tool === "multi") {
+        const wallId = hit?.type === "wall" ? hit.id : hit?.type === "vertex" ? hit.wallId : null;
+        if (wallId) current.toggleWall(wallId);
+        redraw();
+        return;
+      }
       if (current.tool === "door" || current.tool === "window") {
         if (hit?.type === "opening") current.select({ type: "opening", id: hit.id });
         else if (hit?.type === "wall") {
@@ -303,9 +343,9 @@ export function PlanCanvas() {
             current.setTool("select");
           }
         } else current.showToast("请点在墙身上。");
-      } else if (hit?.type === "vertex") current.select({ type: "wall", id: hit.wallId });
+      } else if (hit?.type === "vertex") current.select({ type: "wall", ids: [hit.wallId] });
       else if (hit?.type === "opening") current.select({ type: "opening", id: hit.id });
-      else if (hit?.type === "wall") current.select({ type: "wall", id: hit.id });
+      else if (hit?.type === "wall") current.select({ type: "wall", ids: [hit.id] });
       else if (hit?.type === "room") current.select({ type: "room", key: hit.key });
       else current.select(null);
       redraw();
@@ -319,7 +359,7 @@ export function PlanCanvas() {
         const keep = drag.kind === "opening"
           ? { type: "opening" as const, id: drag.openingId }
           : drag.kind === "wall"
-            ? { type: "wall" as const, id: drag.wallId }
+            ? { type: "wall" as const, ids: [drag.wallId] }
             : current.selection;
         current.applyFloor(preview, { selection: keep });
       }
@@ -332,6 +372,7 @@ export function PlanCanvas() {
     if (pts.length < 2) return;
     draftRef.current = null;
     previewRef.current = null;
+    boxRef.current = null;
     dragRef.current = null;
     const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
     const view = viewRef.current;
@@ -373,6 +414,7 @@ export function PlanCanvas() {
   const hasWalls = active.walls.length > 0;
   const otherHasWalls = editor.project.floors[editor.project.activeFloor === 1 ? 1 : 0].walls.length > 0;
   const showCoach = !editor.coachSeen && editor.project.floors.every((floor) => floor.walls.length === 0);
+  const selectedCount = editor.selection?.type === "wall" ? editor.selection.ids.length : 0;
 
   return (
     <div ref={wrapRef} className="plan-stage absolute inset-0">
@@ -405,6 +447,14 @@ export function PlanCanvas() {
           <Button type="button" variant="outline" className="step-btn bg-white" onClick={() => zoomAt(centerOf(canvasRef.current).x, centerOf(canvasRef.current).y, 1 / 1.2)} aria-label="缩小">－</Button>
           <Button type="button" variant="outline" className="h-11 rounded-xl bg-white px-3 font-bold" onClick={fit}>适应</Button>
         </div>
+
+        {editor.tool === "multi" && selectedCount === 0 ? (
+          <div className="pointer-events-none absolute inset-x-3 top-16 flex justify-center">
+            <div className="rounded-full bg-white/95 px-3 py-2 text-sm font-medium shadow-sm ring-1 ring-black/5">
+              点墙加入或去掉，按住拖动可框选
+            </div>
+          </div>
+        ) : null}
 
         {showCoach ? (
           <div className="pointer-events-auto absolute inset-x-3 top-20 rounded-3xl bg-white p-4 shadow-lg ring-1 ring-black/5">

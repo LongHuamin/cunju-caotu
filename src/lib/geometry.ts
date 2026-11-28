@@ -146,7 +146,12 @@ export type SnapGuide = {
   b: Point;
 };
 
-/** Snap a finger or cursor. When orthoAnchor is set, the result stays on a right angle. */
+/** Screen-sized grab radius so a finger can land on a corner. */
+function endpointTolerance(scale: number): number {
+  return Math.max(240, Math.min(800, 34 / Math.max(scale, 0.0001)));
+}
+
+/** Snap a finger or cursor. Endpoint snap wins, then right angles and the grid. */
 export function snapPointer(
   raw: Point,
   grid: number,
@@ -156,6 +161,7 @@ export function snapPointer(
   skip: Point | null = null,
 ): { point: Point; kind: SnapKind } {
   const tol = Math.max(100, Math.min(420, 22 / Math.max(scale, 0.0001)));
+  const endpointTol = endpointTolerance(scale);
   const endpoints: Point[] = [];
   for (const guide of guides) {
     endpoints.push(guide.a, guide.b);
@@ -166,6 +172,7 @@ export function snapPointer(
     let bestD = limit;
     for (const q of endpoints) {
       if (skip && dist(q, skip) <= 1.5) continue;
+      if (orthoAnchor && dist(q, orthoAnchor) <= 40) continue;
       const d = dist(p, q);
       if (d < bestD) {
         bestD = d;
@@ -175,21 +182,17 @@ export function snapPointer(
     return best;
   };
 
+  const touched = nearestEndpoint(raw, endpointTol);
+  if (touched) return { point: { x: touched.x, y: touched.y }, kind: "endpoint" };
+
   if (orthoAnchor) {
     const horizontal = Math.abs(raw.x - orthoAnchor.x) >= Math.abs(raw.y - orthoAnchor.y);
     const candidate = horizontal
       ? { x: snapValue(raw.x, grid), y: orthoAnchor.y }
       : { x: orthoAnchor.x, y: snapValue(raw.y, grid) };
 
-    const end = nearestEndpoint(candidate, tol) ?? nearestEndpoint(raw, tol * 0.85);
-    if (end) {
-      if (horizontal && Math.abs(end.y - orthoAnchor.y) <= tol) {
-        return { point: roundPoint({ x: end.x, y: orthoAnchor.y }), kind: "endpoint" };
-      }
-      if (!horizontal && Math.abs(end.x - orthoAnchor.x) <= tol) {
-        return { point: roundPoint({ x: orthoAnchor.x, y: end.y }), kind: "endpoint" };
-      }
-    }
+    const along = nearestEndpoint(candidate, endpointTol);
+    if (along) return { point: { x: along.x, y: along.y }, kind: "endpoint" };
 
     let wallHit: Point | null = null;
     let wallD = tol;
@@ -210,8 +213,8 @@ export function snapPointer(
     return { point: roundPoint(aligned), kind: "grid" };
   }
 
-  const end = nearestEndpoint(raw, tol);
-  if (end) return { point: roundPoint(end), kind: "endpoint" };
+  const end = nearestEndpoint(raw, endpointTol);
+  if (end) return { point: { x: end.x, y: end.y }, kind: "endpoint" };
 
   let wallHit: Point | null = null;
   let wallD = tol;
@@ -323,6 +326,51 @@ function lineIntersect(
   if (Math.abs(denom) < 1e-8) return null;
   const t = ((b.p.x - a.p.x) * b.d.y - (b.p.y - a.p.y) * b.d.x) / denom;
   return { x: a.p.x + a.d.x * t, y: a.p.y + a.d.y * t };
+}
+
+export type OffsetDim = {
+  from: Point;
+  to: Point;
+  distance: number;
+};
+
+/** Distance to the nearest parallel wall on each side, when the walls actually sit beside each other. */
+export function parallelOffsets(
+  subject: { id?: string; a: Point; b: Point },
+  walls: { id?: string; a: Point; b: Point }[],
+): OffsetDim[] {
+  const length = dist(subject.a, subject.b);
+  if (length < 150) return [];
+  const dir = normalize(sub(subject.b, subject.a));
+  const normal = { x: -dir.y, y: dir.x };
+  let negative: { gap: number; dim: OffsetDim } | null = null;
+  let positive: { gap: number; dim: OffsetDim } | null = null;
+
+  for (const wall of walls) {
+    if (subject.id && wall.id === subject.id) continue;
+    const otherLength = dist(wall.a, wall.b);
+    if (otherLength < 150) continue;
+    const otherDir = normalize(sub(wall.b, wall.a));
+    if (Math.abs(dot(dir, otherDir)) < 0.985) continue;
+    const signed = dot(sub(wall.a, subject.a), normal);
+    const gap = Math.abs(signed);
+    if (gap < 80 || gap > 20000) continue;
+    const project = (point: Point) => dot(sub(point, subject.a), dir);
+    const start = Math.min(project(wall.a), project(wall.b));
+    const end = Math.max(project(wall.a), project(wall.b));
+    const overlap = Math.min(length, end) - Math.max(0, start);
+    if (overlap < Math.min(300, length * 0.2)) continue;
+    const mid = clamp((Math.max(0, start) + Math.min(length, end)) / 2, 0, length);
+    const from = add(subject.a, mul(dir, mid));
+    const dim = { from, to: add(from, mul(normal, signed)), distance: Math.round(gap) };
+    if (signed >= 0) {
+      if (!positive || gap < positive.gap) positive = { gap, dim };
+    } else if (!negative || gap < negative.gap) {
+      negative = { gap, dim };
+    }
+  }
+
+  return [negative?.dim, positive?.dim].filter((dim): dim is OffsetDim => Boolean(dim));
 }
 
 export function colorForKey(key: string, colors: readonly string[]): string {

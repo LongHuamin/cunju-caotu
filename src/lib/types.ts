@@ -46,12 +46,12 @@ export type Project = {
   floors: [FloorPlan, FloorPlan];
 };
 
-export type Tool = "wall" | "door" | "window" | "select";
+export type Tool = "wall" | "door" | "window" | "select" | "multi";
 
 export type Mode = "2d" | "3d";
 
 export type Selection =
-  | { type: "wall"; id: string }
+  | { type: "wall"; ids: string[] }
   | { type: "opening"; id: string }
   | { type: "room"; key: string }
   | null;

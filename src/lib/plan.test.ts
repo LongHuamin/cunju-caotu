@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createExampleProject } from "@/lib/example";
-import { formatMeters, insetPolygon, signedArea, snapPointer } from "@/lib/geometry";
+import { formatMeters, insetPolygon, parallelOffsets, signedArea, snapPointer } from "@/lib/geometry";
 import { changeWallLength, translateWall, wallLength } from "@/lib/project";
 import { findRooms } from "@/lib/rooms";
 import type { Wall } from "@/lib/types";
@@ -32,6 +32,43 @@ describe("format and snap", () => {
     const snapped = snapPointer({ x: 3680, y: 80 }, 100, 0.05, guides, { x: 3600, y: 3000 });
     expect(snapped.point).toEqual({ x: 3600, y: 0 });
     expect(snapped.kind).toBe("endpoint");
+  });
+
+  it("snaps the free end onto a corner the finger is near, even off the right angle", () => {
+    const guides = [{ a: { x: 3000, y: 500 }, b: { x: 3000, y: 3000 } }];
+    const snapped = snapPointer({ x: 2920, y: 620 }, 100, 0.05, guides, { x: 0, y: 0 });
+    expect(snapped.point).toEqual({ x: 3000, y: 500 });
+    expect(snapped.kind).toBe("endpoint");
+  });
+
+  it("jumps along a right-angle line onto a corner just ahead of the finger", () => {
+    const guides = [{ a: { x: 0, y: 0 }, b: { x: 0, y: 4000 } }];
+    const snapped = snapPointer({ x: 180, y: 200 }, 100, 0.04, guides, { x: 0, y: 4000 });
+    expect(snapped.point).toEqual({ x: 0, y: 0 });
+    expect(snapped.kind).toBe("endpoint");
+  });
+});
+
+describe("offset dimensions", () => {
+  it("shows the gap to the nearest parallel wall on each side", () => {
+    const walls = [
+      { id: "left", a: { x: 0, y: 0 }, b: { x: 0, y: 8000 } },
+      { id: "right", a: { x: 8000, y: 0 }, b: { x: 8000, y: 8000 } },
+      { id: "hang", a: { x: 2400, y: 0 }, b: { x: 2400, y: 2400 } },
+    ];
+    const dims = parallelOffsets(walls[2], walls).map((dim) => dim.distance).sort((a, b) => a - b);
+    expect(dims).toEqual([2400, 5600]);
+  });
+
+  it("ignores a parallel wall that does not sit beside this one", () => {
+    const walls = [
+      { id: "left", a: { x: 0, y: 0 }, b: { x: 0, y: 8000 } },
+      { id: "hang", a: { x: 2400, y: 0 }, b: { x: 2400, y: 2400 } },
+      { id: "below", a: { x: 1000, y: 5000 }, b: { x: 1000, y: 7000 } },
+    ];
+    const dims = parallelOffsets(walls[1], walls);
+    expect(dims).toHaveLength(1);
+    expect(dims[0]?.distance).toBe(2400);
   });
 });
 

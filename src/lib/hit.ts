@@ -1,5 +1,20 @@
 import { dist, pointInPoly, projectPoint } from "@/lib/geometry";
-import type { FloorPlan, Point, RoomFace } from "@/lib/types";
+import type { FloorPlan, Point, RoomFace, Wall } from "@/lib/types";
+
+export function wallsInRect(walls: Wall[], a: Point, b: Point): string[] {
+  const minX = Math.min(a.x, b.x);
+  const maxX = Math.max(a.x, b.x);
+  const minY = Math.min(a.y, b.y);
+  const maxY = Math.max(a.y, b.y);
+  if (maxX - minX < 40 && maxY - minY < 40) return [];
+  const inside = (point: Point) => point.x >= minX && point.x <= maxX && point.y >= minY && point.y <= maxY;
+  return walls
+    .filter((wall) => {
+      const mid = { x: (wall.a.x + wall.b.x) / 2, y: (wall.a.y + wall.b.y) / 2 };
+      return inside(wall.a) || inside(wall.b) || inside(mid);
+    })
+    .map((wall) => wall.id);
+}
 
 export type Hit =
   | { type: "vertex"; point: Point; wallId: string }

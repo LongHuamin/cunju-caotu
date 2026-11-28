@@ -1,4 +1,4 @@
-import { DoorOpen, Ellipsis, MousePointer2, PenLine, RectangleHorizontal, Redo2, Trash2, Undo2 } from "lucide-react";
+import { DoorOpen, Ellipsis, MousePointer2, PenLine, RectangleHorizontal, Redo2, SquareDashedMousePointer, Trash2, Undo2 } from "lucide-react";
 import type { Tool } from "@/lib/types";
 import { useEditor } from "@/state/editor-context";
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,7 @@ const tools: { id: Tool; label: string; icon: typeof PenLine }[] = [
   { id: "door", label: "门", icon: DoorOpen },
   { id: "window", label: "窗", icon: RectangleHorizontal },
   { id: "select", label: "选择", icon: MousePointer2 },
+  { id: "multi", label: "多选", icon: SquareDashedMousePointer },
 ];
 
 export function Toolbar() {
@@ -21,7 +22,7 @@ export function Toolbar() {
           type="button"
           variant={editor.tool === tool.id ? "default" : "outline"}
           className="tool-btn bg-white data-[variant=default]:bg-primary"
-          onClick={() => editor.setTool(tool.id)}
+          onClick={() => editor.setTool(tool.id === "multi" && editor.tool === "multi" ? "select" : tool.id)}
         >
           <tool.icon />
           {tool.label}

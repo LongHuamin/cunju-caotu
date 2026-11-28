@@ -150,7 +150,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
 
   const setTool = useCallback((next: Tool) => {
     setToolState(next);
-    if (next !== "select") setSelection(null);
+    if (next !== "select" && next !== "multi") setSelection(null);
   }, []);
 
   const value = useMemo<EditorContextValue>(() => ({
@@ -177,6 +177,24 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     undo,
     redo,
     select: setSelection,
+    toggleWall: (id: string) => {
+      setSelection((current) => {
+        const ids = current?.type === "wall" ? [...current.ids] : [];
+        const index = ids.indexOf(id);
+        if (index >= 0) ids.splice(index, 1);
+        else ids.push(id);
+        return ids.length > 0 ? { type: "wall", ids } : null;
+      });
+    },
+    addWalls: (ids: string[]) => {
+      if (ids.length === 0) return;
+      setSelection((current) => {
+        const next = new Set(current?.type === "wall" ? current.ids : []);
+        for (const id of ids) next.add(id);
+        const list = [...next];
+        return list.length > 0 ? { type: "wall", ids: list } : null;
+      });
+    },
     applyFloor,
     replaceProject,
     nudgeStory: (delta: number) => {
@@ -192,14 +210,15 @@ export function EditorProvider({ children }: { children: ReactNode }) {
         return;
       }
       if (selection.type === "wall") {
-        const id = selection.id;
+        const ids = new Set(selection.ids);
+        const count = ids.size;
         updateActive(
           (floor) => ({
             ...floor,
-            walls: floor.walls.filter((wall) => wall.id !== id),
-            openings: floor.openings.filter((opening) => opening.wallId !== id),
+            walls: floor.walls.filter((wall) => !ids.has(wall.id)),
+            openings: floor.openings.filter((opening) => !ids.has(opening.wallId)),
           }),
-          { selection: null, toast: "已删除这面墙。" },
+          { selection: null, toast: count > 1 ? `已删除 ${count} 面墙。` : "已删除这面墙。" },
         );
         return;
       }
@@ -248,7 +267,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
           const thickness = Math.min(LIMITS.maxThickness, Math.max(LIMITS.minThickness, wall.thickness + delta));
           return { ...wall, thickness };
         }),
-      }), { coalesce: `thick-${id}`, selection: { type: "wall", id } });
+      }), { coalesce: `thick-${id}`, selection: { type: "wall", ids: [id] } });
     },
     nudgeWallLength: (id: string, delta: number) => {
       let blocked = false;
@@ -262,7 +281,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
         }
         blocked = false;
         return withWalls(floor, moved);
-      }, { coalesce: `len-${id}`, selection: { type: "wall", id } });
+      }, { coalesce: `len-${id}`, selection: { type: "wall", ids: [id] } });
       if (blocked) showToast("这面墙不能再缩了。");
     },
     setGrid,
@@ -415,7 +434,10 @@ export function EditorProvider({ children }: { children: ReactNode }) {
 function validSelection(current: Project, selection: Selection): Selection {
   if (!selection) return null;
   const floor = floorOf(current);
-  if (selection.type === "wall") return floor.walls.some((wall) => wall.id === selection.id) ? selection : null;
+  if (selection.type === "wall") {
+    const ids = selection.ids.filter((id) => floor.walls.some((wall) => wall.id === id));
+    return ids.length > 0 ? { type: "wall", ids } : null;
+  }
   if (selection.type === "opening") return floor.openings.some((opening) => opening.id === selection.id) ? selection : null;
   return findRooms(floor.walls).some((room) => room.key === selection.key) ? selection : null;
 }
