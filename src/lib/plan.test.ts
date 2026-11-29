@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createExampleProject } from "@/lib/example";
 import { formatMeters, insetPolygon, parallelOffsets, signedArea, snapAxisToParallel, snapDimensionPoint, snapPlanPoint, snapPointer, snapWallShift, wallSpans } from "@/lib/geometry";
 import { parseProjectFile } from "@/lib/storage";
+import { hitTest } from "@/lib/hit";
 import { changeWallLength, moveVertex, translateWall, wallLength } from "@/lib/project";
 import { findRooms } from "@/lib/rooms";
 import type { Wall } from "@/lib/types";
@@ -201,13 +202,34 @@ describe("rooms", () => {
 });
 
 describe("edits keep a rectangular house square", () => {
-  it("keeps walls joined when a shared corner is dragged", () => {
-    const next = moveVertex(rect(), { x: 4000, y: 0 }, { x: 5200, y: 0 });
+  it("stretches only the selected wall when several walls meet at that end", () => {
+    const next = moveVertex(rect(), { x: 4000, y: 0 }, { x: 5200, y: 0 }, "s");
     const byId = Object.fromEntries(next.map((wall) => [wall.id, wall]));
     expect(byId.s.b).toEqual({ x: 5200, y: 0 });
-    expect(byId.e.a).toEqual({ x: 5200, y: 0 });
+    expect(byId.e.a).toEqual({ x: 4000, y: 0 });
     expect(byId.e.b).toEqual({ x: 4000, y: 3000 });
     expect(wallLength(byId.s)).toBeCloseTo(5200, 0);
+  });
+
+  it("prefers the selected wall when two endpoints sit on the same point", () => {
+    const floor = {
+      level: 1 as const,
+      storyHeight: 3000,
+      walls: rect(),
+      openings: [],
+      labels: [],
+      dimensions: [],
+    };
+    const hit = hitTest({ x: 4030, y: 20 }, floor, [], 0.05, { vertices: true, preferWallId: "e" });
+    expect(hit).toEqual({ type: "vertex", point: { x: 4000, y: 0 }, wallId: "e" });
+    const nearerNeighbor = hitTest({ x: 70, y: 10 }, {
+      ...floor,
+      walls: [
+        { id: "v", a: { x: 0, y: 0 }, b: { x: 0, y: 5600 }, thickness: 240 },
+        { id: "h", a: { x: 80, y: 0 }, b: { x: 4500, y: 0 }, thickness: 240 },
+      ],
+    }, [], 0.05, { vertices: true, preferWallId: "v" });
+    expect(nearerNeighbor).toEqual({ type: "vertex", point: { x: 0, y: 0 }, wallId: "v" });
   });
 
   it("lengthens one side by sliding the connected end wall", () => {

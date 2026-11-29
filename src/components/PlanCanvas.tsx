@@ -12,7 +12,7 @@ type Drag =
   | { kind: "draw"; pointerId: number; start: Point }
   | { kind: "pan"; pointerId: number; x: number; y: number }
   | { kind: "wall"; pointerId: number; wallId: string; origin: Point; snapshot: FloorPlan }
-  | { kind: "vertex"; pointerId: number; from: Point; snapshot: FloorPlan }
+  | { kind: "vertex"; pointerId: number; from: Point; wallId: string; snapshot: FloorPlan }
   | { kind: "opening"; pointerId: number; openingId: string; snapshot: FloorPlan }
   | { kind: "box"; pointerId: number; anchor: Point; current: Point; hit: ReturnType<typeof hitTest>; dimId: string | null }
   | { kind: "measure"; pointerId: number; origin: Point; moved: boolean; finishing: boolean }
@@ -120,7 +120,7 @@ export function PlanCanvas() {
             drag.from,
           )
         : snapPlanPoint(world, drag.snapshot.walls, current.grid, viewRef.current.scale, drag.from);
-      previewRef.current = withWalls(drag.snapshot, moveVertex(drag.snapshot.walls, drag.from, snapped.point));
+      previewRef.current = withWalls(drag.snapshot, moveVertex(drag.snapshot.walls, drag.from, snapped.point, drag.wallId));
       redraw();
     }
   };
@@ -243,6 +243,9 @@ export function PlanCanvas() {
     const dimId = current.tool === "select" || current.tool === "multi"
       ? hitDimension(world, floor.dimensions, viewRef.current.scale)
       : null;
+    const selectedWall = current.selection?.type === "wall" && current.selection.ids.length === 1
+      ? current.selection.ids[0]
+      : null;
     dragRef.current = {
       kind: "pending",
       pointerId: event.pointerId,
@@ -251,6 +254,7 @@ export function PlanCanvas() {
       world,
       hit: hitTest(world, floor, rooms, viewRef.current.scale, {
         vertices: current.tool === "select" || current.tool === "multi",
+        preferWallId: current.tool === "select" ? selectedWall : null,
       }),
       dimId,
     };
@@ -289,7 +293,13 @@ export function PlanCanvas() {
       }
       return;
     }
-    const hit = hitTest(world, floor, findRooms(floor.walls), viewRef.current.scale, { vertices: true });
+    const selectedWall = current.selection?.type === "wall" && current.selection.ids.length === 1
+      ? current.selection.ids[0]
+      : null;
+    const hit = hitTest(world, floor, findRooms(floor.walls), viewRef.current.scale, {
+      vertices: true,
+      preferWallId: selectedWall,
+    });
     const next = hit?.type === "vertex" ? hit.point : null;
     const prev = hoverRef.current;
     if ((prev && next && prev.x === next.x && prev.y === next.y) || (!prev && !next)) return;
@@ -368,8 +378,9 @@ export function PlanCanvas() {
         return;
       }
       if (current.tool === "select" && hit?.type === "vertex") {
-        dragRef.current = { kind: "vertex", pointerId: drag.pointerId, from: hit.point, snapshot: floor };
-        current.select({ type: "wall", ids: [hit.wallId] });
+        dragRef.current = { kind: "vertex", pointerId: drag.pointerId, from: hit.point, wallId: hit.wallId, snapshot: floor };
+        const selected = current.selection?.type === "wall" ? current.selection.ids : [];
+        if (selected.length !== 1 || selected[0] !== hit.wallId) current.select({ type: "wall", ids: [hit.wallId] });
         hoverRef.current = null;
       } else if (current.tool === "select" && hit?.type === "opening") {
         dragRef.current = { kind: "opening", pointerId: drag.pointerId, openingId: hit.id, snapshot: floor };
@@ -408,7 +419,7 @@ export function PlanCanvas() {
           )
         : snapPlanPoint(world, drag.snapshot.walls, current.grid, viewRef.current.scale, drag.from);
       cursorRef.current = snapped.kind === "endpoint" ? snapped : null;
-      const moved = moveVertex(drag.snapshot.walls, drag.from, snapped.point);
+      const moved = moveVertex(drag.snapshot.walls, drag.from, snapped.point, drag.wallId);
       previewRef.current = withWalls(drag.snapshot, moved);
       redraw();
       return;

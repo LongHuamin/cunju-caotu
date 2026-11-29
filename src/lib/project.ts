@@ -182,13 +182,16 @@ export function translateWall(walls: Wall[], wallId: string, shift: Point): Wall
   return moved;
 }
 
-export function moveVertex(walls: Wall[], from: Point, to: Point): Wall[] {
+export function moveVertex(walls: Wall[], from: Point, to: Point, wallId: string): Wall[] {
   const apply = (target: Point) =>
-    walls.map((wall) => ({
-      ...wall,
-      a: near(wall.a, from) ? { ...target } : { ...wall.a },
-      b: near(wall.b, from) ? { ...target } : { ...wall.b },
-    }));
+    walls.map((wall) => {
+      if (wall.id !== wallId) return wall;
+      return {
+        ...wall,
+        a: near(wall.a, from) ? { ...target } : { ...wall.a },
+        b: near(wall.b, from) ? { ...target } : { ...wall.b },
+      };
+    });
   const fits = (next: Wall[]) => next.every((wall) => dist(wall.a, wall.b) >= LIMITS.minWall - 0.5);
   if (fits(apply(to))) return apply(to);
   let low = 0;

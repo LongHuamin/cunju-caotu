@@ -105,7 +105,7 @@ export function Inspector() {
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 className="text-base font-bold">墙 · {formatMeters(length)}</h2>
-            <p className="text-xs text-muted-foreground">{Math.round(length)} 毫米。拖圆点拉长或缩短，拐角上的墙会一起动。</p>
+            <p className="text-xs text-muted-foreground">{Math.round(length)} 毫米。拖圆点只拉长或缩短这一面墙，接在这个点上的其他墙留在原地。</p>
           </div>
           <Button type="button" variant="destructive" onClick={editor.deleteSelection}>删除</Button>
         </div>

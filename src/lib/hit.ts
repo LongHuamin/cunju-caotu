@@ -87,10 +87,21 @@ export function hitTest(
   floor: FloorPlan,
   rooms: RoomFace[],
   scale: number,
-  options?: { vertices?: boolean },
+  options?: { vertices?: boolean; preferWallId?: string | null },
 ): Hit | null {
   const vertices = options?.vertices !== false;
   const vertexTol = Math.max(200, Math.min(900, 28 / Math.max(scale, 0.0001)));
+  if (vertices && options?.preferWallId) {
+    const preferred = floor.walls.find((wall) => wall.id === options.preferWallId);
+    if (preferred) {
+      let best: { point: Point; d: number } | null = null;
+      for (const point of [preferred.a, preferred.b]) {
+        const d = dist(world, point);
+        if (d <= vertexTol && (!best || d < best.d)) best = { point, d };
+      }
+      if (best) return { type: "vertex", point: best.point, wallId: preferred.id };
+    }
+  }
   if (vertices) {
     let bestVertex: { point: Point; wallId: string; d: number } | null = null;
     for (const wall of floor.walls) {
