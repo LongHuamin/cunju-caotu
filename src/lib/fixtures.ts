@@ -65,6 +65,49 @@ export function pointInFixture(point: Point, fixture: Fixture, pad = 0): boolean
   return Math.abs(local.x) <= fixture.width / 2 + pad && Math.abs(local.y) <= fixture.depth / 2 + pad;
 }
 
+const CORNER_SIGN = [
+  { x: -1, y: -1 },
+  { x: 1, y: -1 },
+  { x: 1, y: 1 },
+  { x: -1, y: 1 },
+] as const;
+
+export function fixtureCorners(fixture: Pick<Fixture, "x" | "y" | "rotation" | "width" | "depth">): Point[] {
+  const axis = fixtureAxes(fixture.rotation);
+  return CORNER_SIGN.map((sign) => ({
+    x: fixture.x + axis.x.x * sign.x * fixture.width / 2 + axis.y.x * sign.y * fixture.depth / 2,
+    y: fixture.y + axis.x.y * sign.x * fixture.width / 2 + axis.y.y * sign.y * fixture.depth / 2,
+  }));
+}
+
+/** Resize the footprint from one corner. The opposite corner stays put; height and rotation stay. */
+export function resizeFixture(fixture: Fixture, corner: number, pointer: Point, grid: number): Fixture {
+  const sign = CORNER_SIGN[corner];
+  if (!sign) return fixture;
+  const anchorSign = { x: -sign.x, y: -sign.y };
+  const axis = fixtureAxes(fixture.rotation);
+  const ax = fixture.x + axis.x.x * anchorSign.x * fixture.width / 2 + axis.y.x * anchorSign.y * fixture.depth / 2;
+  const ay = fixture.y + axis.x.y * anchorSign.x * fixture.width / 2 + axis.y.y * anchorSign.y * fixture.depth / 2;
+  const dx = pointer.x - ax;
+  const dy = pointer.y - ay;
+  const alongWidth = sign.x * (dx * axis.x.x + dy * axis.x.y);
+  const alongDepth = sign.y * (dx * axis.y.x + dy * axis.y.y);
+  const size = clampFixtureSize(fixture.kind, {
+    width: snapValue(Math.max(0, alongWidth), grid),
+    depth: snapValue(Math.max(0, alongDepth), grid),
+    height: fixture.height,
+  });
+  return {
+    ...fixture,
+    x: Math.round(ax + axis.x.x * sign.x * size.width / 2 + axis.y.x * sign.y * size.depth / 2),
+    y: Math.round(ay + axis.x.y * sign.x * size.width / 2 + axis.y.y * sign.y * size.depth / 2),
+    width: size.width,
+    depth: size.depth,
+    height: fixture.height,
+    rotation: fixture.rotation,
+  };
+}
+
 export function rotateHandlePoint(fixture: Pick<Fixture, "x" | "y" | "rotation" | "depth">): Point {
   const axis = fixtureAxes(fixture.rotation);
   const reach = fixture.depth / 2 + 380;

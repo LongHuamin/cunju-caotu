@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { drawPlan, type View } from "@/components/drawPlan";
 import { boundsOfWalls, formatMeters, roundPoint, snapDimensionPoint, snapPlanPoint, snapPointer, snapValue, snapWallShift, type SnapKind } from "@/lib/geometry";
-import { balconyDraft } from "@/lib/balcony";
-import { angleFromHandle, fixturePose, isFixtureKind } from "@/lib/fixtures";
+import { balconyDraft, balconyQuad, resizeBalcony } from "@/lib/balcony";
+import { angleFromHandle, fixtureCorners, fixturePose, isFixtureKind, resizeFixture } from "@/lib/fixtures";
 import { FIXTURE_LABEL } from "@/lib/types";
-import { addSelectable, balconiesInRect, dimensionsInRect, fixturesInRect, hitDimension, hitTest, nearRotateHandle, toggleSelectable, wallsInRect } from "@/lib/hit";
+import { addSelectable, balconiesInRect, dimensionsInRect, fixturesInRect, hitDimension, hitTest, nearCorner, nearRotateHandle, toggleSelectable, wallsInRect } from "@/lib/hit";
 import { addWall, clampOpening, floorLabel, floorOf, moveVertex, neighborFloor, overlaps, placeOpening, translateWall, uid, withWalls } from "@/lib/project";
 import type { Balcony, Fixture, FixtureKind } from "@/lib/types";
 import { findRooms } from "@/lib/rooms";
@@ -25,6 +25,8 @@ type Drag =
   | { kind: "shiftBalcony"; pointerId: number; id: string; origin: Point; snapshot: FloorPlan }
   | { kind: "fixture"; pointerId: number; id: string; origin: Point; snapshot: FloorPlan }
   | { kind: "spin"; pointerId: number; id: string; snapshot: FloorPlan }
+  | { kind: "resizeFixture"; pointerId: number; id: string; corner: number; snapshot: FloorPlan }
+  | { kind: "resizeBalcony"; pointerId: number; id: string; corner: number; snapshot: FloorPlan }
   | { kind: "pending"; pointerId: number; x: number; y: number; world: Point; hit: ReturnType<typeof hitTest>; dimId: string | null };
 
 export function PlanCanvas() {
@@ -271,6 +273,24 @@ export function PlanCanvas() {
     }
     const selectedId = current.selection?.type === "fixture" && current.selection.ids.length === 1 ? current.selection.ids[0] : null;
     const selectedFixture = selectedId ? floor.fixtures.find((item) => item.id === selectedId) ?? null : null;
+    const selectedBalconyId = current.selection?.type === "balcony" && current.selection.ids.length === 1 ? current.selection.ids[0] : null;
+    const selectedBalcony = selectedBalconyId ? (floor.balconies ?? []).find((item) => item.id === selectedBalconyId) ?? null : null;
+    if (current.tool === "select" && selectedFixture) {
+      const corner = nearCorner(world, fixtureCorners(selectedFixture), viewRef.current.scale);
+      if (corner !== null) {
+        dragRef.current = { kind: "resizeFixture", pointerId: event.pointerId, id: selectedFixture.id, corner, snapshot: floor };
+        redraw();
+        return;
+      }
+    }
+    if (current.tool === "select" && selectedBalcony) {
+      const corner = nearCorner(world, balconyQuad(selectedBalcony), viewRef.current.scale);
+      if (corner !== null) {
+        dragRef.current = { kind: "resizeBalcony", pointerId: event.pointerId, id: selectedBalcony.id, corner, snapshot: floor };
+        redraw();
+        return;
+      }
+    }
     if (current.tool === "select" && selectedFixture && nearRotateHandle(world, selectedFixture, viewRef.current.scale)) {
       dragRef.current = { kind: "spin", pointerId: event.pointerId, id: selectedFixture.id, snapshot: floor };
       redraw();
@@ -510,6 +530,30 @@ export function PlanCanvas() {
       return;
     }
 
+    if (drag.kind === "resizeFixture") {
+      const item = drag.snapshot.fixtures.find((fixture) => fixture.id === drag.id);
+      if (!item) return;
+      const next = resizeFixture(item, drag.corner, world, current.grid);
+      previewRef.current = {
+        ...drag.snapshot,
+        fixtures: drag.snapshot.fixtures.map((fixture) => (fixture.id === item.id ? next : fixture)),
+      };
+      redraw();
+      return;
+    }
+
+    if (drag.kind === "resizeBalcony") {
+      const item = drag.snapshot.balconies.find((balcony) => balcony.id === drag.id);
+      if (!item) return;
+      const next = resizeBalcony(item, drag.corner, world, current.grid, drag.snapshot.walls);
+      previewRef.current = {
+        ...drag.snapshot,
+        balconies: drag.snapshot.balconies.map((balcony) => (balcony.id === item.id ? next : balcony)),
+      };
+      redraw();
+      return;
+    }
+
     if (drag.kind === "spin") {
       const item = drag.snapshot.fixtures.find((fixture) => fixture.id === drag.id);
       if (!item) return;
@@ -711,7 +755,7 @@ export function PlanCanvas() {
       return;
     }
 
-    if (drag.kind === "wall" || drag.kind === "vertex" || drag.kind === "opening" || drag.kind === "fixture" || drag.kind === "spin" || drag.kind === "shiftBalcony") {
+    if (drag.kind === "wall" || drag.kind === "vertex" || drag.kind === "opening" || drag.kind === "fixture" || drag.kind === "spin" || drag.kind === "shiftBalcony" || drag.kind === "resizeFixture" || drag.kind === "resizeBalcony") {
       const preview = previewRef.current;
       previewRef.current = null;
       if (preview && JSON.stringify(preview) !== JSON.stringify(drag.snapshot)) {
@@ -719,9 +763,9 @@ export function PlanCanvas() {
           ? { type: "opening" as const, id: drag.openingId }
           : drag.kind === "wall"
             ? { type: "wall" as const, ids: [drag.wallId] }
-            : drag.kind === "fixture" || drag.kind === "spin"
+            : drag.kind === "fixture" || drag.kind === "spin" || drag.kind === "resizeFixture"
               ? { type: "fixture" as const, ids: [drag.id] }
-              : drag.kind === "shiftBalcony"
+              : drag.kind === "shiftBalcony" || drag.kind === "resizeBalcony"
                 ? { type: "balcony" as const, ids: [drag.id] }
                 : current.selection;
         current.applyFloor(preview, { selection: keep });

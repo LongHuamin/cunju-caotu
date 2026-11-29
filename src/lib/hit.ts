@@ -126,6 +126,20 @@ export function fixturesInRect(fixtures: Fixture[], a: Point, b: Point): string[
     .map((fixture) => fixture.id);
 }
 
+export function nearCorner(world: Point, corners: Point[], scale: number): number | null {
+  const reach = Math.max(160, Math.min(520, 22 / Math.max(scale, 0.0001)));
+  let index: number | null = null;
+  let gap = Infinity;
+  for (let i = 0; i < corners.length; i += 1) {
+    const corner = corners[i];
+    const distance = Math.hypot(world.x - corner.x, world.y - corner.y);
+    if (distance > reach || distance >= gap) continue;
+    index = i;
+    gap = distance;
+  }
+  return index;
+}
+
 export function nearRotateHandle(world: Point, fixture: Fixture, scale: number): boolean {
   const handle = rotateHandlePoint(fixture);
   return dist(world, handle) <= Math.max(200, Math.min(700, 22 / Math.max(scale, 0.0001)));

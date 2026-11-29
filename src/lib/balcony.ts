@@ -1,4 +1,4 @@
-import { pointInPoly, projectPoint } from "@/lib/geometry";
+import { pointInPoly, projectPoint, snapValue } from "@/lib/geometry";
 import type { Balcony, Point, Wall } from "@/lib/types";
 
 export const BALCONY_RAILING = 1100;
@@ -72,6 +72,58 @@ export function balconyDraft(start: Point, current: Point, walls: Wall[]): Omit<
   const b = { x, y: Math.max(start.y, current.y) };
   const side: 1 | -1 = current.x <= start.x ? 1 : -1;
   return { a, b, depth: Math.min(3000, Math.round(width / 100) * 100), side, railing: BALCONY_RAILING };
+}
+
+const BALCONY_LENGTH = { min: 500, max: 20000 };
+const BALCONY_DEPTH = { min: 500, max: 3000 };
+
+/** Change the slab length and depth from a corner. The opposite corner stays put. */
+export function resizeBalcony(balcony: Balcony, corner: number, pointer: Point, grid: number, walls: Wall[]): Balcony {
+  if (corner < 0 || corner > 3) return balcony;
+  const span = Math.hypot(balcony.b.x - balcony.a.x, balcony.b.y - balcony.a.y) || 1;
+  const along = { x: (balcony.b.x - balcony.a.x) / span, y: (balcony.b.y - balcony.a.y) / span };
+  const out = balconyNormal(balcony);
+  const local = [
+    { u: 0, n: 0 },
+    { u: span, n: 0 },
+    { u: span, n: balcony.depth },
+    { u: 0, n: balcony.depth },
+  ];
+  const anchorIndex = (corner + 2) % 4;
+  const anchor = local[anchorIndex];
+  const drag = local[corner];
+  const signU = Math.sign(drag.u - anchor.u) || 1;
+  const signN = Math.sign(drag.n - anchor.n) || 1;
+  const ax = balcony.a.x + along.x * anchor.u + out.x * anchor.n;
+  const ay = balcony.a.y + along.y * anchor.u + out.y * anchor.n;
+  const du = (pointer.x - ax) * along.x + (pointer.y - ay) * along.y;
+  const dn = (pointer.x - ax) * out.x + (pointer.y - ay) * out.y;
+  const attached = balconyBesideWall(balcony, walls);
+  const length = snapSpan(signU * du, grid, BALCONY_LENGTH.min, BALCONY_LENGTH.max);
+  const depth = attached && anchor.n !== 0 && drag.n === 0
+    ? balcony.depth
+    : snapSpan(signN * dn, grid, BALCONY_DEPTH.min, BALCONY_DEPTH.max);
+  const nextU = anchorIndex === 1 || anchorIndex === 2 ? length : 0;
+  const nextN = anchorIndex >= 2 ? depth : 0;
+  const ox = ax - along.x * nextU - out.x * nextN;
+  const oy = ay - along.y * nextU - out.y * nextN;
+  return {
+    ...balcony,
+    a: { x: Math.round(ox), y: Math.round(oy) },
+    b: { x: Math.round(ox + along.x * length), y: Math.round(oy + along.y * length) },
+    depth,
+    railing: balcony.railing,
+    side: balcony.side,
+  };
+}
+
+function snapSpan(value: number, grid: number, min: number, max: number): number {
+  const snapped = snapValue(Math.max(0, value), grid);
+  return Math.min(max, Math.max(min, snapped));
+}
+
+function balconyBesideWall(balcony: Balcony, walls: Wall[]): boolean {
+  return edgeBesideWall(balcony.a, balcony.b, walls);
 }
 
 export function balconyOpenEdges(balcony: Balcony, walls: Wall[]): [Point, Point][] {

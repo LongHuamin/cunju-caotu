@@ -1,5 +1,5 @@
 import { balconyOpenEdges, balconyQuad } from "@/lib/balcony";
-import { fixtureAxes, rotateHandlePoint } from "@/lib/fixtures";
+import { fixtureAxes, fixtureCorners, rotateHandlePoint } from "@/lib/fixtures";
 import { colorForKey, dimensionDisplay, formatArea, formatMeters, parallelOffsets, wallSpans, type OffsetDim } from "@/lib/geometry";
 import { roomDisplayName } from "@/lib/project";
 import { FIXTURE_LABEL, ROOM_COLORS, type Balcony, type Fixture, type FloorPlan, type Opening, type Point, type Selection, type Wall } from "@/lib/types";
@@ -89,7 +89,15 @@ export function drawPlan(canvas: HTMLCanvasElement, input: PlanDrawInput) {
   if (input.fixtureGhost) drawFixture(ctx, { ...input.fixtureGhost, id: "ghost" }, view, false, true);
   const singleFixtureId = input.selection?.type === "fixture" && input.selection.ids.length === 1 ? input.selection.ids[0] : null;
   const singleFixture = singleFixtureId ? (input.floor.fixtures ?? []).find((item) => item.id === singleFixtureId) ?? null : null;
-  if (singleFixture) drawRotateHandle(ctx, singleFixture, view);
+  const singleBalconyId = input.selection?.type === "balcony" && input.selection.ids.length === 1 ? input.selection.ids[0] : null;
+  const singleBalcony = singleBalconyId ? (input.floor.balconies ?? []).find((item) => item.id === singleBalconyId) ?? null : null;
+  if (singleBalcony) {
+    for (const corner of balconyQuad(singleBalcony)) drawCornerHandle(ctx, toScreen(corner));
+  }
+  if (singleFixture) {
+    for (const corner of fixtureCorners(singleFixture)) drawCornerHandle(ctx, toScreen(corner));
+    drawRotateHandle(ctx, singleFixture, view);
+  }
   for (const dimension of input.floor.dimensions) {
     drawDimension(ctx, dimension.a, dimension.b, view, dimensionIsSelected(input.selection, dimension.id), false);
   }
@@ -755,6 +763,19 @@ function drawBox(ctx: CanvasRenderingContext2D, box: { a: Point; b: Point }, vie
   ctx.setLineDash([6, 4]);
   ctx.fillRect(x, y, Math.abs(b.x - a.x), Math.abs(b.y - a.y));
   ctx.strokeRect(x, y, Math.abs(b.x - a.x), Math.abs(b.y - a.y));
+  ctx.restore();
+}
+
+function drawCornerHandle(ctx: CanvasRenderingContext2D, point: Point) {
+  ctx.save();
+  ctx.translate(point.x, point.y);
+  ctx.fillStyle = "#fffdf8";
+  ctx.strokeStyle = BRICK;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.rect(-9, -9, 18, 18);
+  ctx.fill();
+  ctx.stroke();
   ctx.restore();
 }
 

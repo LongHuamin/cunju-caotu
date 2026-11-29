@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { createExampleProject } from "@/lib/example";
 import { buildingAreaMm2 } from "@/lib/building-area";
-import { balconyDraft } from "@/lib/balcony";
-import { fixturePose, pointInFixture } from "@/lib/fixtures";
+import { balconyDraft, balconyQuad, resizeBalcony } from "@/lib/balcony";
+import { fixtureCorners, fixturePose, pointInFixture, resizeFixture } from "@/lib/fixtures";
 import { formatMeters, insetPolygon, parallelOffsets, signedArea, snapAxisToParallel, snapDimensionPoint, snapPlanPoint, snapPointer, snapWallShift, wallSpans } from "@/lib/geometry";
 import { parseProjectFile } from "@/lib/storage";
 import { hitTest } from "@/lib/hit";
@@ -362,6 +362,88 @@ describe("fixtures", () => {
     expect(draft!.depth).toBeGreaterThanOrEqual(500);
     expect(Math.round(draft!.a.y)).toBe(0);
     expect(draft!.side).toBe(1);
+  });
+
+  it("resizes a rotated stair from one corner and keeps the opposite corner", () => {
+    const stair = {
+      id: "st",
+      kind: "stair" as const,
+      x: 2000,
+      y: 2000,
+      rotation: Math.PI / 2,
+      width: 1100,
+      depth: 3200,
+      height: 3000,
+    };
+    const before = fixtureCorners(stair)[0];
+    const dragged = fixtureCorners(stair)[2];
+    const next = resizeFixture(stair, 2, { x: dragged.x - 400, y: dragged.y + 500 }, 100);
+    const after = fixtureCorners(next)[0];
+    expect(Math.hypot(after.x - before.x, after.y - before.y)).toBeLessThanOrEqual(1);
+    expect(next.rotation).toBe(stair.rotation);
+    expect(next.height).toBe(3000);
+    expect(next.width).toBeGreaterThan(stair.width);
+    expect(next.depth).toBeGreaterThan(stair.depth);
+    expect(next.width % 100).toBe(0);
+    expect(next.depth % 100).toBe(0);
+  });
+
+  it("will not collapse a stool below its minimum footprint", () => {
+    const stool = {
+      id: "so",
+      kind: "stool" as const,
+      x: 0,
+      y: 0,
+      rotation: 0,
+      width: 400,
+      depth: 400,
+      height: 450,
+    };
+    const anchor = fixtureCorners(stool)[0];
+    const next = resizeFixture(stool, 2, { x: anchor.x + 20, y: anchor.y + 20 }, 100);
+    expect(next.width).toBeGreaterThanOrEqual(250);
+    expect(next.depth).toBeGreaterThanOrEqual(250);
+    expect(next.height).toBe(450);
+  });
+
+  it("resizes an attached balcony along the wall and outward", () => {
+    const walls = [{ id: "s", a: { x: 0, y: 0 }, b: { x: 8000, y: 0 }, thickness: 240 }];
+    const balcony = {
+      id: "bal",
+      a: { x: 1000, y: 0 },
+      b: { x: 4000, y: 0 },
+      depth: 1200,
+      side: 1 as const,
+      railing: 1100,
+    };
+    const anchor = balconyQuad(balcony)[0];
+    const next = resizeBalcony(balcony, 2, { x: 5500, y: 1600 }, 100, walls);
+    const kept = balconyQuad(next)[0];
+    expect(Math.hypot(kept.x - anchor.x, kept.y - anchor.y)).toBeLessThanOrEqual(1);
+    expect(next.a.y).toBe(0);
+    expect(next.b.y).toBe(0);
+    expect(next.b.x).toBeGreaterThan(balcony.b.x);
+    expect(next.depth).toBe(1600);
+    expect(next.railing).toBe(1100);
+    expect(next.side).toBe(1);
+  });
+
+  it("keeps balcony depth when the wall-side corner moves along the wall", () => {
+    const walls = [{ id: "s", a: { x: 0, y: 0 }, b: { x: 8000, y: 0 }, thickness: 240 }];
+    const balcony = {
+      id: "bal",
+      a: { x: 1000, y: 0 },
+      b: { x: 4000, y: 0 },
+      depth: 1200,
+      side: 1 as const,
+      railing: 900,
+    };
+    const next = resizeBalcony(balcony, 1, { x: 5200, y: 400 }, 100, walls);
+    expect(next.depth).toBe(1200);
+    expect(next.a.x).toBe(1000);
+    expect(next.b.x).toBe(5200);
+    expect(next.a.y).toBe(0);
+    expect(next.railing).toBe(900);
   });
 
   it("leaves a table on the grid instead of sticking it to a wall", () => {
