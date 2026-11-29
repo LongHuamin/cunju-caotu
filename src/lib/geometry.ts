@@ -100,6 +100,61 @@ export function projectPoint(
   return { point, t, dist: dist(p, point) };
 }
 
+export type WallSpan = { a: Point; b: Point; length: number };
+
+/** Pieces of a wall between endpoints and anywhere another wall meets it. */
+export function wallSpans(wall: { a: Point; b: Point }, others: { a: Point; b: Point }[], tol = 120): WallSpan[] {
+  const length = dist(wall.a, wall.b);
+  if (length < 1) return [];
+  const marks = [0, length];
+  const addAt = (point: Point) => {
+    const along = ((point.x - wall.a.x) * (wall.b.x - wall.a.x) + (point.y - wall.a.y) * (wall.b.y - wall.a.y)) / length;
+    if (along > 40 && along < length - 40) marks.push(along);
+  };
+  for (const other of others) {
+    if (dist(other.a, wall.a) < 1 && dist(other.b, wall.b) < 1) continue;
+    if (dist(other.a, wall.b) < 1 && dist(other.b, wall.a) < 1) continue;
+    const crossing = segmentCross(wall.a, wall.b, other.a, other.b);
+    if (crossing) addAt(crossing);
+    for (const end of [other.a, other.b]) {
+      const projected = projectPoint(end, wall.a, wall.b);
+      if (projected.dist <= tol) addAt(projected.point);
+    }
+  }
+  marks.sort((left, right) => left - right);
+  const unique = [0];
+  for (const mark of marks) {
+    if (mark - unique[unique.length - 1] > 30) unique.push(mark);
+  }
+  if (length - unique[unique.length - 1] > 30) unique.push(length);
+  else unique[unique.length - 1] = length;
+  const spans: WallSpan[] = [];
+  for (let index = 0; index < unique.length - 1; index += 1) {
+    const start = unique[index];
+    const end = unique[index + 1];
+    if (end - start < 30) continue;
+    spans.push({
+      a: lerp(wall.a, wall.b, start / length),
+      b: lerp(wall.a, wall.b, end / length),
+      length: end - start,
+    });
+  }
+  return spans;
+}
+
+function segmentCross(a: Point, b: Point, c: Point, d: Point): Point | null {
+  const rx = b.x - a.x;
+  const ry = b.y - a.y;
+  const sx = d.x - c.x;
+  const sy = d.y - c.y;
+  const denom = rx * sy - ry * sx;
+  if (Math.abs(denom) < 1e-6) return null;
+  const t = ((c.x - a.x) * sy - (c.y - a.y) * sx) / denom;
+  const u = ((c.x - a.x) * ry - (c.y - a.y) * rx) / denom;
+  if (t <= 0.02 || t >= 0.98 || u <= 0.02 || u >= 0.98) return null;
+  return { x: a.x + t * rx, y: a.y + t * ry };
+}
+
 export function snapValue(value: number, grid: number): number {
   if (grid <= 1) return Math.round(value);
   return Math.round(value / grid) * grid;

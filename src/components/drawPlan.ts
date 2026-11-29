@@ -1,4 +1,4 @@
-import { colorForKey, formatArea, formatMeters, parallelOffsets, type OffsetDim } from "@/lib/geometry";
+import { colorForKey, formatArea, formatMeters, parallelOffsets, wallSpans, type OffsetDim } from "@/lib/geometry";
 import { roomDisplayName } from "@/lib/project";
 import { ROOM_COLORS, type FloorPlan, type Opening, type Point, type Selection, type Wall } from "@/lib/types";
 import type { SnapKind } from "@/lib/geometry";
@@ -61,10 +61,25 @@ export function drawPlan(canvas: HTMLCanvasElement, input: PlanDrawInput) {
     const selected = input.selection?.type === "opening" && input.selection.id === opening.id;
     drawOpeningSymbol(ctx, wall, opening, view, selected);
   }
+  const draftGuide = input.draft && Math.hypot(input.draft.b.x - input.draft.a.x, input.draft.b.y - input.draft.a.y) >= 80
+    ? [input.draft]
+    : [];
   for (const wall of input.floor.walls) {
-    drawWallLabel(ctx, wall, view, input.rooms, wallIsSelected(input.selection, wall.id));
+    const others = [...input.floor.walls.filter((item) => item.id !== wall.id), ...draftGuide];
+    const spans = wallSpans(wall, others);
+    const force = wallIsSelected(input.selection, wall.id) || spans.length > 1;
+    const side = labelSide(wall, view, input.rooms);
+    for (const span of spans) {
+      drawWallLabel(ctx, { ...wall, a: span.a, b: span.b }, view, side, force, INK);
+    }
   }
   if (input.draft) drawDraft(ctx, input.draft, view);
+  if (input.draft && Math.hypot(input.draft.b.x - input.draft.a.x, input.draft.b.y - input.draft.a.y) >= 200) {
+    const side = labelSide({ a: input.draft.a, b: input.draft.b, thickness: 240 }, view, input.rooms);
+    for (const span of wallSpans(input.draft, input.floor.walls)) {
+      drawWallLabel(ctx, { id: "draft", a: span.a, b: span.b, thickness: 240 }, view, side, true, BRICK);
+    }
+  }
   const singleId = input.selection?.type === "wall" && input.selection.ids.length === 1 ? input.selection.ids[0] : null;
   if (singleId && !input.draft) {
     const wall = input.floor.walls.find((item) => item.id === singleId);
@@ -298,11 +313,11 @@ function drawOpeningSymbol(
   }
 }
 
-function drawWallLabel(ctx: CanvasRenderingContext2D, wall: Wall, view: View, rooms: RoomFace[], force: boolean) {
+function labelSide(wall: { a: Point; b: Point; thickness: number }, view: View, rooms: RoomFace[]): 1 | -1 {
   const dx = wall.b.x - wall.a.x;
   const dy = wall.b.y - wall.a.y;
   const length = Math.hypot(dx, dy);
-  if (!force && length * view.scale < 42) return;
+  if (length < 1 || rooms.length === 0) return 1;
   const mid = { x: (wall.a.x + wall.b.x) / 2, y: (wall.a.y + wall.b.y) / 2 };
   const nx = dy / length;
   const ny = -dx / length;
@@ -313,13 +328,29 @@ function drawWallLabel(ctx: CanvasRenderingContext2D, wall: Wall, view: View, ro
     x: room.centroid.x * view.scale + view.x,
     y: room.centroid.y * view.scale + view.y,
   }));
-  const clearance = (point: { x: number; y: number }) => {
-    if (centers.length === 0) return 999;
-    return Math.min(...centers.map((center) => Math.hypot(center.x - point.x, center.y - point.y)));
-  };
-  const spot = clearance(plus) >= clearance(minus) ? plus : minus;
-  if (!force && clearance(spot) < 34) return;
-  paintText(ctx, formatMeters(length), spot.x, spot.y, Math.atan2(dy, dx), INK, 13);
+  const clearance = (point: { x: number; y: number }) =>
+    Math.min(...centers.map((center) => Math.hypot(center.x - point.x, center.y - point.y)));
+  return clearance(plus) >= clearance(minus) ? 1 : -1;
+}
+
+function drawWallLabel(
+  ctx: CanvasRenderingContext2D,
+  wall: Wall,
+  view: View,
+  side: 1 | -1,
+  force: boolean,
+  color: string,
+) {
+  const dx = wall.b.x - wall.a.x;
+  const dy = wall.b.y - wall.a.y;
+  const length = Math.hypot(dx, dy);
+  if (!force && length * view.scale < 42) return;
+  const mid = { x: (wall.a.x + wall.b.x) / 2, y: (wall.a.y + wall.b.y) / 2 };
+  const nx = (dy / length) * side;
+  const ny = (-dx / length) * side;
+  const pad = wall.thickness / 2 + 22 / view.scale;
+  const spot = { x: (mid.x + nx * pad) * view.scale + view.x, y: (mid.y + ny * pad) * view.scale + view.y };
+  paintText(ctx, formatMeters(length), spot.x, spot.y, Math.atan2(dy, dx), color, 13);
 }
 
 function drawDraft(
@@ -348,8 +379,8 @@ function drawDraft(
     ctx.stroke();
   }
   drawHandle(ctx, b);
-  if (length >= 40) {
-    paintText(ctx, length < 200 ? "太短" : formatMeters(length), (a.x + b.x) / 2, (a.y + b.y) / 2 - 18, 0, BRICK, 16);
+  if (length >= 40 && length < 200) {
+    paintText(ctx, "太短", (a.x + b.x) / 2, (a.y + b.y) / 2 - 18, 0, BRICK, 16);
   }
 }
 

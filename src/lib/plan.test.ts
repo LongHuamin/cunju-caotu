@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createExampleProject } from "@/lib/example";
-import { formatMeters, insetPolygon, parallelOffsets, signedArea, snapAxisToParallel, snapPlanPoint, snapPointer, snapWallShift } from "@/lib/geometry";
+import { formatMeters, insetPolygon, parallelOffsets, signedArea, snapAxisToParallel, snapPlanPoint, snapPointer, snapWallShift, wallSpans } from "@/lib/geometry";
 import { changeWallLength, moveVertex, translateWall, wallLength } from "@/lib/project";
 import { findRooms } from "@/lib/rooms";
 import type { Wall } from "@/lib/types";
@@ -75,6 +75,39 @@ describe("format and snap", () => {
 });
 
 describe("offset dimensions", () => {
+  it("labels each side of a wall that another wall joins in the middle", () => {
+    const top = { a: { x: 0, y: 0 }, b: { x: 8000, y: 0 } };
+    const stem = { a: { x: 3500, y: 0 }, b: { x: 3500, y: 2200 } };
+    const spans = wallSpans(top, [stem]);
+    expect(spans.map((span) => Math.round(span.length))).toEqual([3500, 4500]);
+  });
+
+  it("splits a diagonal wall where another wall crosses it", () => {
+  const diagonal = { a: { x: 0, y: 0 }, b: { x: 4000, y: 4000 } };
+  const bar = { a: { x: 0, y: 4000 }, b: { x: 4000, y: 0 } };
+  const spans = wallSpans(diagonal, [bar]);
+  expect(spans).toHaveLength(2);
+  expect(spans[0].length).toBeCloseTo(Math.hypot(2000, 2000));
+  expect(spans[1].length).toBeCloseTo(Math.hypot(2000, 2000));
+});
+
+it("labels every piece when several walls join one wall", () => {
+  const top = { a: { x: 0, y: 0 }, b: { x: 9000, y: 0 } };
+  const spans = wallSpans(top, [
+    { a: { x: 3000, y: 0 }, b: { x: 3000, y: 2000 } },
+    { a: { x: 6000, y: 0 }, b: { x: 6000, y: 2000 } },
+  ]);
+  expect(spans.map((span) => Math.round(span.length))).toEqual([3000, 3000, 3000]);
+  expect(spans.map((span) => formatMeters(span.length))).toEqual(["3.00m", "3.00m", "3.00m"]);
+});
+
+it("does not split a wall where another wall only meets its end", () => {
+    const top = { a: { x: 0, y: 0 }, b: { x: 8000, y: 0 } };
+    const side = { a: { x: 0, y: 0 }, b: { x: 0, y: 3000 } };
+    expect(wallSpans(top, [side])).toHaveLength(1);
+    expect(Math.round(wallSpans(top, [side])[0].length)).toBe(8000);
+  });
+
   it("shows the gap to the nearest parallel wall on each side", () => {
     const walls = [
       { id: "left", a: { x: 0, y: 0 }, b: { x: 0, y: 8000 } },
