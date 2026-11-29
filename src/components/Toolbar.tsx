@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Armchair, BedDouble, Circle, Columns2, DoorOpen, Ellipsis, Fence, MousePointer2, PenLine, RectangleHorizontal, Redo2, Ruler, Sofa, Square, SquareDashedMousePointer, Trash2, TrendingUp, Undo2 } from "lucide-react";
+import { Armchair, BedDouble, ChevronLeft, ChevronRight, Circle, Columns2, DoorOpen, Ellipsis, Fence, MousePointer2, PenLine, RectangleHorizontal, Redo2, Ruler, Sofa, Square, SquareDashedMousePointer, Trash2, TrendingUp, Undo2 } from "lucide-react";
 import { formatMeters } from "@/lib/geometry";
 import { floorOf } from "@/lib/project";
 import { LIMITS, type Tool } from "@/lib/types";
@@ -29,36 +29,121 @@ const furniture: { id: Tool; label: string; icon: typeof PenLine }[] = [
 ];
 
 let furnitureCloseTimer = 0;
+const TOOLS_OPEN_KEY = "cunju-caotu-tools-open";
+const NARROW_QUERY = "(max-width: 767px)";
+
+function readToolsOpen(): boolean {
+  try {
+    return localStorage.getItem(TOOLS_OPEN_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+function rememberToolsOpen(open: boolean) {
+  try {
+    localStorage.setItem(TOOLS_OPEN_KEY, open ? "1" : "0");
+  } catch {
+    // The drawing still works if this browser refuses storage.
+  }
+}
 
 export function Toolbar() {
   const editor = useEditor();
-  return (
-    <div className="flex h-full min-h-0 flex-col gap-2 overflow-y-auto border-r border-border bg-[#fbf7f1] p-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))] md:p-2">
-      <div className="grid grid-cols-1 gap-1.5">
-        {editor.mode === "2d" ? <DrawTools /> : <ViewTools />}
-      </div>
-      <div className="mt-auto grid gap-1.5 pt-1">
-        <StoryHeight />
-        <Button type="button" className="look-3d tool-btn w-full" onClick={() => editor.setMode(editor.mode === "2d" ? "3d" : "2d")}>
-          {editor.mode === "2d" ? "看3D" : "看平面"}
+  const [narrow, setNarrow] = useState(() => window.matchMedia(NARROW_QUERY).matches);
+  const [open, setOpen] = useState(readToolsOpen);
+  const furnitureOpen = useRef(false);
+  const collapsed = narrow && !open;
+
+  useEffect(() => {
+    const media = window.matchMedia(NARROW_QUERY);
+    const onChange = () => setNarrow(media.matches);
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, []);
+
+  useEffect(() => {
+    const shell = document.querySelector(".app-shell");
+    shell?.classList.toggle("tools-collapsed", collapsed);
+    return () => shell?.classList.remove("tools-collapsed");
+  }, [collapsed]);
+
+  const setToolsOpen = (next: boolean) => {
+    if (!next) furnitureOpen.current = false;
+    setOpen(next);
+    rememberToolsOpen(next);
+  };
+
+  const collapseAfterPick = () => {
+    if (!narrow || furnitureOpen.current) return;
+    setToolsOpen(false);
+  };
+
+  if (collapsed) {
+    return (
+      <div className="flex h-full min-h-0 flex-col border-r border-border bg-[#fbf7f1] p-1 pt-1.5">
+        <Button
+          type="button"
+          variant="outline"
+          className="tool-btn tools-reveal bg-white"
+          aria-expanded={false}
+          aria-label="展开工具"
+          onClick={() => setToolsOpen(true)}
+        >
+          <ChevronRight />
+          工具
         </Button>
-        <MoreButton />
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-full min-h-0 flex-col border-r border-border bg-[#fbf7f1]">
+      {narrow ? (
+        <div className="shrink-0 border-b border-border p-1.5">
+          <Button
+            type="button"
+            variant="outline"
+            className="tool-btn w-full bg-white"
+            aria-expanded
+            onClick={() => setToolsOpen(false)}
+          >
+            <ChevronLeft />
+            收起
+          </Button>
+        </div>
+      ) : null}
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))] md:p-2">
+        <div className="grid grid-cols-1 gap-1.5">
+          {editor.mode === "2d" ? (
+            <DrawTools onPicked={collapseAfterPick} onFurnitureOpen={(value) => { furnitureOpen.current = value; }} />
+          ) : (
+            <ViewTools />
+          )}
+        </div>
+        <div className="mt-auto grid gap-1.5 pt-1">
+          <StoryHeight />
+          <Button type="button" className="look-3d tool-btn w-full" onClick={() => editor.setMode(editor.mode === "2d" ? "3d" : "2d")}>
+            {editor.mode === "2d" ? "看3D" : "看平面"}
+          </Button>
+          <MoreButton />
+        </div>
       </div>
     </div>
   );
 }
 
-function DrawTools() {
+function DrawTools({ onPicked, onFurnitureOpen }: { onPicked: () => void; onFurnitureOpen: (open: boolean) => void }) {
   const editor = useEditor();
   return (
     <>
       {toolsBefore.map((tool) => (
-        <ToolButton key={tool.id} id={tool.id} label={tool.label} icon={tool.icon} />
+        <ToolButton key={tool.id} id={tool.id} label={tool.label} icon={tool.icon} onPicked={onPicked} />
       ))}
-      <BalconyButton />
-      <FurnitureButton />
+      <BalconyButton onPicked={onPicked} />
+      <FurnitureButton onPicked={onPicked} onOpenChange={onFurnitureOpen} />
       {toolsAfter.map((tool) => (
-        <ToolButton key={tool.id} id={tool.id} label={tool.label} icon={tool.icon} />
+        <ToolButton key={tool.id} id={tool.id} label={tool.label} icon={tool.icon} onPicked={onPicked} />
       ))}
       <Button type="button" variant="outline" className="tool-btn bg-white" disabled={!editor.canUndo} onClick={editor.undo}>
         <Undo2 />撤销
@@ -73,14 +158,17 @@ function DrawTools() {
   );
 }
 
-function ToolButton({ id, label, icon: Icon }: { id: Tool; label: string; icon: typeof PenLine }) {
+function ToolButton({ id, label, icon: Icon, onPicked }: { id: Tool; label: string; icon: typeof PenLine; onPicked: () => void }) {
   const editor = useEditor();
   return (
     <Button
       type="button"
       variant={editor.tool === id ? "default" : "outline"}
       className="tool-btn bg-white data-[variant=default]:bg-primary"
-      onClick={() => editor.setTool(id === "multi" && editor.tool === "multi" ? "select" : id)}
+      onClick={() => {
+        editor.setTool(id === "multi" && editor.tool === "multi" ? "select" : id);
+        onPicked();
+      }}
     >
       <Icon />
       {label}
@@ -88,7 +176,7 @@ function ToolButton({ id, label, icon: Icon }: { id: Tool; label: string; icon: 
   );
 }
 
-function BalconyButton() {
+function BalconyButton({ onPicked }: { onPicked: () => void }) {
   const editor = useEditor();
   const floor = floorOf(editor.project);
   return (
@@ -102,6 +190,7 @@ function BalconyButton() {
           return;
         }
         editor.setTool("balcony");
+        onPicked();
       }}
     >
       <Fence />
@@ -110,11 +199,15 @@ function BalconyButton() {
   );
 }
 
-function FurnitureButton() {
+function FurnitureButton({ onPicked, onOpenChange }: { onPicked: () => void; onOpenChange: (open: boolean) => void }) {
   const editor = useEditor();
   const fine = useFinePointer();
   const buttonRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  const setMenu = (next: boolean) => {
+    setOpen(next);
+    onOpenChange(next);
+  };
   const [box, setBox] = useState({ top: 80, left: 88 });
   const active = furniture.some((item) => item.id === editor.tool);
   const placeBox = () => {
@@ -129,7 +222,7 @@ function FurnitureButton() {
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, [open]);
-  const close = () => setOpen(false);
+  const close = () => setMenu(false);
   const cancelClose = () => window.clearTimeout(furnitureCloseTimer);
   const leave = () => {
     if (!fine) return;
@@ -143,7 +236,7 @@ function FurnitureButton() {
         type="button"
         variant={active || open ? "default" : "outline"}
         className={`tool-btn bg-white data-[variant=default]:bg-primary ${open ? "relative z-50" : ""}`}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => setMenu(!open)}
         onPointerEnter={cancelClose}
         onPointerLeave={leave}
       >
@@ -169,6 +262,7 @@ function FurnitureButton() {
               onClick={() => {
                 editor.setTool(item.id);
                 close();
+                onPicked();
               }}
             >
               <item.icon />
