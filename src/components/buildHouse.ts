@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { boundsOfWalls, colorForKey, dist, insetPolygon } from "@/lib/geometry";
+import { boundsOfWalls, colorForKey, dist, formatArea, formatMeters, insetPolygon, wallSpans } from "@/lib/geometry";
+import { roomDisplayName } from "@/lib/project";
 import { findRooms } from "@/lib/rooms";
 import { ROOM_COLORS, type Fixture, type FloorPlan, type Opening, type Point, type Project, type Wall } from "@/lib/types";
 
@@ -64,6 +65,7 @@ function addFloor(root: THREE.Group, floor: FloorPlan, elevation: number) {
   for (const fixture of floor.fixtures ?? []) {
     addFixture(root, fixture, floor.storyHeight, elevation);
   }
+  addFloorDimensions(root, floor, rooms, elevation);
 
   const bounds = boundsOfWalls(floor.walls, 0);
   const tag = makeSprite(floor.level === 1 ? "一层" : "二层");
@@ -351,6 +353,155 @@ function applyBrickUVs(geometry: THREE.BufferGeometry, sizeX: number, sizeY: num
     }
   }
   uv.needsUpdate = true;
+}
+
+function addFloorDimensions(root: THREE.Group, floor: FloorPlan, rooms: ReturnType<typeof findRooms>, elevation: number) {
+  const bounds = boundsOfWalls(floor.walls, 0);
+  const center = { x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2 };
+  const top = elevation + floor.storyHeight * M;
+
+  for (const wall of floor.walls) {
+    const others = floor.walls.filter((item) => item.id !== wall.id);
+    for (const span of wallSpans(wall, others)) {
+      if (span.length < 250) continue;
+      addLengthLabel(root, span.a, span.b, wall.thickness, center, top);
+    }
+  }
+
+  for (const corner of heightCorners(floor.walls)) {
+    addHeightLabel(root, corner, center, elevation, floor.storyHeight);
+  }
+
+  for (const room of rooms) {
+    const name = roomDisplayName(floor.labels, room.polygon).trim();
+    const text = name ? `${name} 约 ${formatArea(room.area)}` : `约 ${formatArea(room.area)}`;
+    const sprite = textSprite(text, name ? 2.1 : 1.55);
+    sprite.position.set(room.centroid.x * M, elevation + 0.22, room.centroid.y * M);
+    root.add(sprite);
+  }
+}
+
+function addLengthLabel(
+  root: THREE.Group,
+  a: Point,
+  b: Point,
+  thickness: number,
+  center: Point,
+  top: number,
+) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const length = Math.hypot(dx, dy);
+  if (length < 1) return;
+  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  const nx = -dy / length;
+  const ny = dx / length;
+  const towardCenter = nx * (center.x - mid.x) + ny * (center.y - mid.y);
+  const sign = towardCenter > 0 ? -1 : 1;
+  const shift = (thickness / 2 + 220) * sign;
+  const lift = top + 0.12;
+  const ax = (a.x + nx * shift) * M;
+  const az = (a.y + ny * shift) * M;
+  const bx = (b.x + nx * shift) * M;
+  const bz = (b.y + ny * shift) * M;
+  const inset = Math.min(0.12, length * M * 0.08);
+  const ux = (bx - ax) / (length * M);
+  const uz = (bz - az) / (length * M);
+  addLine(root, [ax + ux * inset, lift, az + uz * inset], [bx - ux * inset, lift, bz - uz * inset]);
+  addLine(root, [ax, lift - 0.08, az], [ax, lift + 0.05, az]);
+  addLine(root, [bx, lift - 0.08, bz], [bx, lift + 0.05, bz]);
+  const sprite = textSprite(formatMeters(length), Math.min(1.35, Math.max(0.85, length * M * 0.22)));
+  sprite.position.set((ax + bx) / 2, lift + 0.22, (az + bz) / 2);
+  root.add(sprite);
+}
+
+function addHeightLabel(root: THREE.Group, corner: Point, center: Point, elevation: number, story: number) {
+  const awayX = corner.x - center.x;
+  const awayZ = corner.y - center.y;
+  const away = Math.hypot(awayX, awayZ) || 1;
+  const ox = (awayX / away) * 0.42;
+  const oz = (awayZ / away) * 0.42;
+  const x = corner.x * M + ox;
+  const z = corner.y * M + oz;
+  const top = elevation + story * M;
+  addLine(root, [x, elevation + 0.02, z], [x, top, z]);
+  addLine(root, [x - ox * 0.35, elevation + 0.04, z - oz * 0.35], [x + ox * 0.15, elevation + 0.04, z + oz * 0.15]);
+  addLine(root, [x - ox * 0.35, top, z - oz * 0.35], [x + ox * 0.15, top, z + oz * 0.15]);
+  const sprite = textSprite(`层高 ${formatMeters(story)}`, 1.45);
+  sprite.position.set(x + ox * 0.55, elevation + story * M * 0.5, z + oz * 0.55);
+  root.add(sprite);
+}
+
+function heightCorners(walls: Wall[]): Point[] {
+  const ends: Point[] = [];
+  for (const wall of walls) {
+    for (const point of [wall.a, wall.b]) {
+      if (!ends.some((item) => dist(item, point) < 80)) ends.push(point);
+    }
+  }
+  if (ends.length === 0) return [];
+  const bounds = boundsOfWalls(walls, 0);
+  const ranked = ends
+    .map((point) => ({
+      point,
+      score: Math.min(Math.abs(point.x - bounds.minX), Math.abs(point.x - bounds.maxX))
+        + Math.min(Math.abs(point.y - bounds.minY), Math.abs(point.y - bounds.maxY)),
+    }))
+    .sort((left, right) => left.score - right.score);
+  const picks: Point[] = [];
+  for (const item of ranked) {
+    if (picks.some((point) => dist(point, item.point) < 1200)) continue;
+    picks.push(item.point);
+    if (picks.length === 2) break;
+  }
+  if (picks.length < 2) {
+    for (const point of ends) {
+      if (picks.some((item) => dist(item, point) < 400)) continue;
+      picks.push(point);
+      if (picks.length === 2) break;
+    }
+  }
+  return picks;
+}
+
+function addLine(root: THREE.Group, from: [number, number, number], to: [number, number, number]) {
+  const geometry = new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(...from),
+    new THREE.Vector3(...to),
+  ]);
+  const line = new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: "#1d6a78" }));
+  line.renderOrder = 4;
+  root.add(line);
+}
+
+function textSprite(text: string, width: number): THREE.Sprite {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 128;
+  const ctx = canvas.getContext("2d");
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  if (ctx) {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    roundRect(ctx, 8, 16, canvas.width - 16, canvas.height - 32, 28);
+    ctx.fillStyle = "rgba(255,253,248,0.92)";
+    ctx.fill();
+    ctx.fillStyle = "#1d4e59";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    let size = 54;
+    ctx.font = `700 ${size}px ${FONT}`;
+    while (size > 28 && ctx.measureText(text).width > canvas.width - 56) {
+      size -= 4;
+      ctx.font = `700 ${size}px ${FONT}`;
+    }
+    ctx.fillText(text, canvas.width / 2, canvas.height / 2);
+  }
+  texture.needsUpdate = true;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: true }));
+  sprite.scale.set(width, width * (128 / 512), 1);
+  sprite.renderOrder = 8;
+  return sprite;
 }
 
 function makeSprite(title: string, subtitle?: string): THREE.Sprite {
