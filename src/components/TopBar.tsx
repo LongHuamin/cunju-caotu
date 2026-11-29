@@ -13,9 +13,15 @@ export function TopBar() {
   const floors = [...editor.project.floors].sort((a, b) => a.level - b.level);
 
   const save = () => {
-    editor.saveFavorite(draft);
+    const name = draft.trim();
+    if (!name) {
+      editor.showToast("先写一个名字，再点保存。");
+      return;
+    }
+    editor.saveFavorite(name);
     setDraft("");
-    setOpen(true);
+    setRenaming(null);
+    setOpen(false);
   };
 
   return (
@@ -30,22 +36,23 @@ export function TopBar() {
             <Button
               type="button"
               variant={open ? "default" : "outline"}
-              className="h-11 rounded-xl bg-white px-3 text-sm font-bold data-[variant=default]:bg-[#241f1b]"
-              onClick={() => {
-                setOpen((value) => !value);
-                if (!draft) setDraft(`收藏 ${editor.favorites.length + 1}`);
-              }}
+              className={`h-11 rounded-xl bg-white px-3 text-sm font-bold data-[variant=default]:bg-[#241f1b] ${open ? "relative z-40" : ""}`}
+              onClick={() => setOpen((value) => !value)}
             >
               收藏
             </Button>
             {open ? (
+              <button type="button" className="fixed inset-0 z-30 cursor-default" aria-label="关闭收藏" onClick={() => setOpen(false)} />
+            ) : null}
+            {open ? (
               <div className="absolute top-[calc(100%+0.4rem)] right-0 z-40 w-[min(19rem,calc(100vw-1.5rem))] rounded-2xl border border-border bg-white p-3 shadow-lg">
                 <div className="text-sm font-bold">收藏整栋房子</div>
-                <p className="mt-1 text-xs leading-5 text-muted-foreground">起个名字，存在这台手机里。打开时如果当前图纸有改动，会先问一声。</p>
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">写好名字再点保存。只是查看已收藏的图纸，不会新增一份。</p>
                 <div className="mt-2 flex gap-2">
                   <Input
                     value={draft}
                     aria-label="收藏名称"
+                    placeholder={`例如 收藏 ${editor.favorites.length + 1}`}
                     className="h-11 bg-white"
                     maxLength={24}
                     onChange={(event) => setDraft(event.target.value)}

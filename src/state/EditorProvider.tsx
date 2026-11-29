@@ -455,7 +455,11 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     },
     favorites,
     saveFavorite: (name: string) => {
-      const trimmed = name.trim().slice(0, 24) || `收藏 ${favorites.length + 1}`;
+      const trimmed = name.trim().slice(0, 24);
+      if (!trimmed) {
+        showToast("先写一个名字，再点保存。");
+        return;
+      }
       const snapshot = JSON.parse(JSON.stringify(project)) as Project;
       setFavorites((current) => [{ id: uid("fav"), name: trimmed, savedAt: Date.now(), project: snapshot }, ...current].slice(0, 40));
       showToast(`已收藏「${trimmed}」。`);
