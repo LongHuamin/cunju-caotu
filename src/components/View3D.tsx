@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { buildHouse, disposeObject } from "@/components/buildHouse";
+import { buildingAreaLines } from "@/lib/building-area";
+import { formatArea } from "@/lib/geometry";
 import { floorOf } from "@/lib/project";
 import type { HouseViewApi } from "@/lib/view-api";
 import { useEditor } from "@/state/editor-context";
@@ -35,11 +37,12 @@ export function View3D() {
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color("#d5e2ee");
-    scene.add(new THREE.AmbientLight(0xffffff, 0.78));
-    const sun = new THREE.DirectionalLight(0xfff4e5, 0.9);
+    scene.add(new THREE.AmbientLight(0xffffff, 0.48));
+    scene.add(new THREE.HemisphereLight(0xfff4e8, 0xcbb8a4, 0.42));
+    const sun = new THREE.DirectionalLight(0xfff1df, 1.2);
     sun.position.set(14, 24, 10);
     scene.add(sun);
-    const fill = new THREE.DirectionalLight(0xd7e6f6, 0.38);
+    const fill = new THREE.DirectionalLight(0xd7e6f6, 0.28);
     fill.position.set(-12, 10, -8);
     scene.add(fill);
 
@@ -149,6 +152,10 @@ export function View3D() {
   }, [editor.project, editor.viewFloors]);
 
   const active = floorOf(editor.project);
+  const areaLines = useMemo(
+    () => buildingAreaLines(editor.project, editor.viewFloors),
+    [editor.project, editor.viewFloors],
+  );
   const anyWalls = editor.project.floors.some((floor) => floor.walls.length > 0);
   const showingCurrentEmpty = editor.viewFloors === "current" && active.walls.length === 0;
 
@@ -169,6 +176,16 @@ export function View3D() {
           <div className="font-bold">{showingCurrentEmpty ? "这一层还没有墙" : "还没有可以立起来的墙"}</div>
           <p className="mt-1 text-sm text-muted-foreground">先回到平面图，画出闭合的几面墙，再来看整栋房子。</p>
           <Button type="button" className="tool-btn mt-3" onClick={() => editor.setMode("2d")}>回去画墙</Button>
+        </div>
+      ) : null}
+      {areaLines.length > 0 ? (
+        <div className="pointer-events-none absolute top-3 left-3 rounded-2xl bg-white/94 px-3 py-2 shadow-sm ring-1 ring-black/5">
+          {areaLines.map((line) => (
+            <div key={line.title} className="text-sm font-bold text-[#241f1b]">
+              {line.title} 约 {formatArea(line.area)}
+            </div>
+          ))}
+          <div className="mt-0.5 text-[11px] text-muted-foreground">外墙外皮估算，不是测绘面积</div>
         </div>
       ) : null}
       <div className="pointer-events-none absolute bottom-3 left-3 rounded-xl bg-white/90 px-3 py-2 text-xs text-muted-foreground">

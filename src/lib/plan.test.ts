@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createExampleProject } from "@/lib/example";
+import { buildingAreaMm2 } from "@/lib/building-area";
 import { formatMeters, insetPolygon, parallelOffsets, signedArea, snapAxisToParallel, snapDimensionPoint, snapPlanPoint, snapPointer, snapWallShift, wallSpans } from "@/lib/geometry";
 import { parseProjectFile } from "@/lib/storage";
 import { hitTest } from "@/lib/hit";
@@ -303,6 +304,26 @@ describe("manual dimensions", () => {
     const old = parseProjectFile(JSON.stringify(legacy));
     expect(old.floors[0].dimensions).toEqual([]);
     expect(old.floors[0].walls.length).toBeGreaterThan(0);
+  });
+});
+
+describe("building area", () => {
+  const shell = (split: boolean): Wall[] => {
+    const walls: Wall[] = [
+      { id: "s", a: { x: 0, y: 0 }, b: { x: 8000, y: 0 }, thickness: 240 },
+      { id: "e", a: { x: 8000, y: 0 }, b: { x: 8000, y: 6000 }, thickness: 240 },
+      { id: "n", a: { x: 8000, y: 6000 }, b: { x: 0, y: 6000 }, thickness: 240 },
+      { id: "w", a: { x: 0, y: 6000 }, b: { x: 0, y: 0 }, thickness: 240 },
+    ];
+    if (split) walls.push({ id: "m", a: { x: 4000, y: 0 }, b: { x: 4000, y: 6000 }, thickness: 240 });
+    return walls;
+  };
+
+  it("measures a closed floor out to the outside of the exterior walls", () => {
+    const centerline = 8000 * 6000;
+    const outside = centerline + 2 * (8000 + 6000) * 120;
+    expect(buildingAreaMm2(shell(false))).toBeCloseTo(outside, -2);
+    expect(buildingAreaMm2(shell(true))).toBeCloseTo(outside, -2);
   });
 });
 

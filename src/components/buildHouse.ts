@@ -1,11 +1,12 @@
 import * as THREE from "three";
-import { boundsOfWalls, colorForKey, dist, formatArea, insetPolygon } from "@/lib/geometry";
-import { roomDisplayName } from "@/lib/project";
+import { boundsOfWalls, colorForKey, dist, insetPolygon } from "@/lib/geometry";
 import { findRooms } from "@/lib/rooms";
 import { ROOM_COLORS, type FloorPlan, type Opening, type Point, type Project, type Wall } from "@/lib/types";
 
 const M = 0.001;
 const FONT = '"PingFang SC","Noto Sans SC","Microsoft YaHei","WenQuanYi Micro Hei",sans-serif';
+const BRICK_LENGTH = 0.24;
+const BRICK_COURSES = 0.126;
 
 export function buildHouse(project: Project, floorsMode: "all" | "current"): THREE.Group {
   const root = new THREE.Group();
@@ -51,17 +52,14 @@ export function buildHouse(project: Project, floorsMode: "all" | "current"): THR
 function addFloor(root: THREE.Group, floor: FloorPlan, elevation: number) {
   const rooms = findRooms(floor.walls);
   const insetBy = averageHalfThickness(floor.walls);
+  const brick = brickMaterial();
   for (const room of rooms) {
     const polygon = insetPolygon(room.polygon, insetBy) ?? room.polygon;
     addSlab(root, polygon, colorForKey(room.key, ROOM_COLORS), elevation);
-    const name = roomDisplayName(floor.labels, room.polygon) || "未命名";
-    const sprite = makeSprite(name, `约 ${formatArea(room.area)}`);
-    sprite.position.set(room.centroid.x * M, elevation + 0.35, room.centroid.y * M);
-    root.add(sprite);
   }
 
   for (const wall of floor.walls) {
-    addWall(root, wall, floor, elevation);
+    addWall(root, wall, floor, elevation, brick);
   }
 
   const bounds = boundsOfWalls(floor.walls, 0);
@@ -86,7 +84,7 @@ function addSlab(root: THREE.Group, polygon: Point[], color: string, elevation: 
   root.add(mesh);
 }
 
-function addWall(root: THREE.Group, wall: Wall, floor: FloorPlan, elevation: number) {
+function addWall(root: THREE.Group, wall: Wall, floor: FloorPlan, elevation: number, material: THREE.Material) {
   const length = dist(wall.a, wall.b);
   if (length < 1) return;
   const angle = Math.atan2(wall.b.y - wall.a.y, wall.b.x - wall.a.x);
@@ -94,9 +92,6 @@ function addWall(root: THREE.Group, wall: Wall, floor: FloorPlan, elevation: num
   const group = new THREE.Group();
   group.position.set(wall.a.x * M, elevation, wall.a.y * M);
   group.rotation.y = -angle;
-  const horizontal = Math.abs(Math.cos(angle)) >= Math.abs(Math.sin(angle));
-  const material = new THREE.MeshLambertMaterial({ color: horizontal ? "#f7f2e8" : "#e7dccb" });
-  const edgeMaterial = new THREE.LineBasicMaterial({ color: "#cfc3b2" });
   const openings = floor.openings
     .filter((opening) => opening.wallId === wall.id)
     .slice()
@@ -106,13 +101,14 @@ function addWall(root: THREE.Group, wall: Wall, floor: FloorPlan, elevation: num
   const story = floor.storyHeight;
   const commit = (u0: number, u1: number, y0: number, y1: number) => {
     if (u1 - u0 < 15 || y1 - y0 < 15) return;
-    const box = new THREE.BoxGeometry((u1 - u0) * M, (y1 - y0) * M, wall.thickness * M);
+    const sizeX = (u1 - u0) * M;
+    const sizeY = (y1 - y0) * M;
+    const sizeZ = wall.thickness * M;
+    const box = new THREE.BoxGeometry(sizeX, sizeY, sizeZ);
+    applyBrickUVs(box, sizeX, sizeY, sizeZ);
     const mesh = new THREE.Mesh(box, material);
     mesh.position.set(((u0 + u1) / 2) * M, ((y0 + y1) / 2) * M, 0);
     group.add(mesh);
-    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(box, 25), edgeMaterial);
-    edges.position.copy(mesh.position);
-    group.add(edges);
   };
 
   for (const opening of openings) {
@@ -198,6 +194,87 @@ function averageHalfThickness(walls: Wall[]): number {
   if (walls.length === 0) return 120;
   const total = walls.reduce((sum, wall) => sum + wall.thickness, 0);
   return total / walls.length / 2;
+}
+
+function brickMaterial(): THREE.MeshStandardMaterial {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 136;
+  const ctx = canvas.getContext("2d");
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = 8;
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  if (ctx) paintBricks(ctx, canvas.width, canvas.height);
+  texture.needsUpdate = true;
+  return new THREE.MeshStandardMaterial({
+    map: texture,
+    color: "#ffffff",
+    roughness: 0.94,
+    metalness: 0,
+  });
+}
+
+function paintBricks(ctx: CanvasRenderingContext2D, width: number, height: number) {
+  const course = height / 2;
+  const joint = 9;
+  ctx.fillStyle = "#d7c8b6";
+  ctx.fillRect(0, 0, width, height);
+  drawCourse(ctx, 0, course, width, joint, false);
+  drawCourse(ctx, course, course, width, joint, true);
+}
+
+function drawCourse(
+  ctx: CanvasRenderingContext2D,
+  y: number,
+  course: number,
+  width: number,
+  joint: number,
+  offset: boolean,
+) {
+  const bricks = offset ? [-width / 2, width / 2] : [0];
+  for (const [index, start] of bricks.entries()) {
+    const tone = offset ? (index === 0 ? "#9a3428" : "#b44836") : "#a33b2c";
+    ctx.fillStyle = tone;
+    ctx.fillRect(start + joint / 2, y + joint / 2, width - joint, course - joint);
+    ctx.fillStyle = "rgba(255,236,220,0.16)";
+    ctx.fillRect(start + joint, y + joint, width - joint * 2, 3);
+    ctx.fillStyle = "rgba(70,24,16,0.18)";
+    for (let speck = 0; speck < 5; speck += 1) {
+      const sx = start + 18 + ((speck * 47 + (offset ? 20 : 0)) % (width - 36));
+      const sy = y + 16 + ((speck * 11) % (course - 28));
+      ctx.fillRect(sx, sy, 7, 3);
+    }
+  }
+}
+
+function applyBrickUVs(geometry: THREE.BufferGeometry, sizeX: number, sizeY: number, sizeZ: number) {
+  const uv = geometry.getAttribute("uv");
+  if (!uv) return;
+  const faces = [
+    [sizeZ, sizeY],
+    [sizeZ, sizeY],
+    [sizeX, sizeZ],
+    [sizeX, sizeZ],
+    [sizeX, sizeY],
+    [sizeX, sizeY],
+  ];
+  for (let face = 0; face < faces.length; face += 1) {
+    const [spanU, spanV] = faces[face];
+    const vertical = face !== 2 && face !== 3;
+    for (let vertex = 0; vertex < 4; vertex += 1) {
+      const index = face * 4 + vertex;
+      uv.setXY(
+        index,
+        uv.getX(index) * (spanU / BRICK_LENGTH),
+        uv.getY(index) * (spanV / (vertical ? BRICK_COURSES : BRICK_LENGTH)),
+      );
+    }
+  }
+  uv.needsUpdate = true;
 }
 
 function makeSprite(title: string, subtitle?: string): THREE.Sprite {

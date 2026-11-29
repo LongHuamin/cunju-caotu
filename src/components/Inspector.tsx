@@ -21,7 +21,7 @@ export function Inspector() {
       <section className="p-4">
         <h2 className="text-base font-bold">看着房子转一转</h2>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
-          一个手指转动，两指可以放大。下面也有「左转」「俯视」「从南看」。一层和二层会叠在一起，层高就是两层之间的高度。
+          一个手指转动，两指可以放大。下面也有「左转」「俯视」「从南看」。墙面是红砖。左上角是建筑面积，按外墙外皮估算。一层和二层会叠在一起，层高就是两层之间的高度。
         </p>
       </section>
     );
