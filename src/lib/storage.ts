@@ -1,5 +1,6 @@
 import { createEmptyProject } from "@/lib/project";
-import { LIMITS, type Dimension, type FloorId, type FloorPlan, type Opening, type Project, type Wall } from "@/lib/types";
+import { clampFixtureSize } from "@/lib/fixtures";
+import { LIMITS, type Dimension, type Fixture, type FixtureKind, type FloorId, type FloorPlan, type Opening, type Project, type Wall } from "@/lib/types";
 
 const KEY = "cunju-caotu-v1";
 
@@ -110,6 +111,13 @@ function parseFloor(data: unknown, level: FloorId): FloorPlan | null {
       if (dimension) dimensions.push(dimension);
     }
   }
+  const fixtures: Fixture[] = [];
+  if (Array.isArray(record.fixtures)) {
+    for (const item of record.fixtures) {
+      const fixture = parseFixture(item);
+      if (fixture) fixtures.push(fixture);
+    }
+  }
   return {
     level,
     storyHeight: num(record.storyHeight, 3000, LIMITS.minStory, LIMITS.maxStory),
@@ -117,6 +125,30 @@ function parseFloor(data: unknown, level: FloorId): FloorPlan | null {
     openings,
     labels,
     dimensions,
+    fixtures,
+  };
+}
+
+function parseFixture(data: unknown): Fixture | null {
+  if (!data || typeof data !== "object") return null;
+  const fixture = data as Partial<Fixture>;
+  if (!fixture.id) return null;
+  if (fixture.kind !== "stair" && fixture.kind !== "wardrobe" && fixture.kind !== "sofa") return null;
+  if (typeof fixture.x !== "number" || typeof fixture.y !== "number") return null;
+  const kind: FixtureKind = fixture.kind;
+  const size = clampFixtureSize(kind, {
+    width: typeof fixture.width === "number" ? fixture.width : 0,
+    depth: typeof fixture.depth === "number" ? fixture.depth : 0,
+    height: typeof fixture.height === "number" ? fixture.height : 0,
+  });
+  const rotation = typeof fixture.rotation === "number" && Number.isFinite(fixture.rotation) ? fixture.rotation : 0;
+  return {
+    id: String(fixture.id),
+    kind,
+    x: Math.round(fixture.x),
+    y: Math.round(fixture.y),
+    rotation,
+    ...size,
   };
 }
 

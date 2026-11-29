@@ -1,5 +1,6 @@
 import { dimensionDisplay, dist, pointInPoly, projectPoint } from "@/lib/geometry";
-import type { Dimension, FloorPlan, Point, RoomFace, Selection, Wall } from "@/lib/types";
+import { pointInFixture, rotateHandlePoint } from "@/lib/fixtures";
+import type { Dimension, Fixture, FloorPlan, Point, RoomFace, Selection, Wall } from "@/lib/types";
 
 export function hitDimension(world: Point, dimensions: Dimension[], scale: number): string | null {
   const tol = Math.max(160, Math.min(700, 18 / Math.max(scale, 0.0001)));
@@ -29,36 +30,67 @@ export function dimensionsInRect(dimensions: Dimension[], a: Point, b: Point, sc
     .map((dimension) => dimension.id);
 }
 
-function listedIds(selection: Selection): { walls: string[]; dimensions: string[] } {
-  if (selection?.type === "wall") return { walls: [...selection.ids], dimensions: [] };
-  if (selection?.type === "dimension") return { walls: [], dimensions: [...selection.ids] };
-  if (selection?.type === "group") return { walls: [...selection.walls], dimensions: [...selection.dimensions] };
-  return { walls: [], dimensions: [] };
+function listedIds(selection: Selection): { walls: string[]; dimensions: string[]; fixtures: string[] } {
+  if (selection?.type === "wall") return { walls: [...selection.ids], dimensions: [], fixtures: [] };
+  if (selection?.type === "dimension") return { walls: [], dimensions: [...selection.ids], fixtures: [] };
+  if (selection?.type === "fixture") return { walls: [], dimensions: [], fixtures: [...selection.ids] };
+  if (selection?.type === "group") return { walls: [...selection.walls], dimensions: [...selection.dimensions], fixtures: [...selection.fixtures] };
+  return { walls: [], dimensions: [], fixtures: [] };
 }
 
-function packSelection(walls: string[], dimensions: string[]): Selection {
-  if (walls.length > 0 && dimensions.length > 0) return { type: "group", walls, dimensions };
+function packSelection(walls: string[], dimensions: string[], fixtures: string[]): Selection {
+  const filled = [walls, dimensions, fixtures].filter((list) => list.length > 0).length;
+  if (filled > 1) return { type: "group", walls, dimensions, fixtures };
   if (walls.length > 0) return { type: "wall", ids: walls };
   if (dimensions.length > 0) return { type: "dimension", ids: dimensions };
+  if (fixtures.length > 0) return { type: "fixture", ids: fixtures };
   return null;
 }
 
-export function toggleSelectable(selection: Selection, kind: "wall" | "dimension", id: string): Selection {
+export function toggleSelectable(selection: Selection, kind: "wall" | "dimension" | "fixture", id: string): Selection {
   const current = listedIds(selection);
-  const list = kind === "wall" ? current.walls : current.dimensions;
+  const list = kind === "wall" ? current.walls : kind === "dimension" ? current.dimensions : current.fixtures;
   const index = list.indexOf(id);
   if (index >= 0) list.splice(index, 1);
   else list.push(id);
-  return packSelection(current.walls, current.dimensions);
+  return packSelection(current.walls, current.dimensions, current.fixtures);
 }
 
-export function addSelectable(selection: Selection, walls: string[], dimensions: string[]): Selection {
+export function addSelectable(selection: Selection, walls: string[], dimensions: string[], fixtures: string[] = []): Selection {
   const current = listedIds(selection?.type === "opening" || selection?.type === "room" ? null : selection);
   const wallIds = new Set(current.walls);
   const dimIds = new Set(current.dimensions);
+  const fixtureIds = new Set(current.fixtures);
   for (const id of walls) wallIds.add(id);
   for (const id of dimensions) dimIds.add(id);
-  return packSelection([...wallIds], [...dimIds]);
+  for (const id of fixtures) fixtureIds.add(id);
+  return packSelection([...wallIds], [...dimIds], [...fixtureIds]);
+}
+
+export function hitFixture(world: Point, fixtures: Fixture[], pad = 80): string | null {
+  let best: { id: string; area: number } | null = null;
+  for (const fixture of fixtures) {
+    if (!pointInFixture(world, fixture, pad)) continue;
+    const area = fixture.width * fixture.depth;
+    if (!best || area < best.area) best = { id: fixture.id, area };
+  }
+  return best?.id ?? null;
+}
+
+export function fixturesInRect(fixtures: Fixture[], a: Point, b: Point): string[] {
+  const minX = Math.min(a.x, b.x);
+  const maxX = Math.max(a.x, b.x);
+  const minY = Math.min(a.y, b.y);
+  const maxY = Math.max(a.y, b.y);
+  if (maxX - minX < 40 && maxY - minY < 40) return [];
+  return fixtures
+    .filter((fixture) => fixture.x >= minX && fixture.x <= maxX && fixture.y >= minY && fixture.y <= maxY)
+    .map((fixture) => fixture.id);
+}
+
+export function nearRotateHandle(world: Point, fixture: Fixture, scale: number): boolean {
+  const handle = rotateHandlePoint(fixture);
+  return dist(world, handle) <= Math.max(200, Math.min(700, 22 / Math.max(scale, 0.0001)));
 }
 
 export function wallsInRect(walls: Wall[], a: Point, b: Point): string[] {
@@ -78,6 +110,7 @@ export function wallsInRect(walls: Wall[], a: Point, b: Point): string[] {
 
 export type Hit =
   | { type: "vertex"; point: Point; wallId: string }
+  | { type: "fixture"; id: string }
   | { type: "opening"; id: string; wallId: string; offset: number }
   | { type: "wall"; id: string; offset: number }
   | { type: "room"; key: string };
@@ -114,6 +147,9 @@ export function hitTest(
     }
     if (bestVertex) return { type: "vertex", point: bestVertex.point, wallId: bestVertex.wallId };
   }
+
+  const fixtureId = hitFixture(world, floor.fixtures ?? []);
+  if (fixtureId) return { type: "fixture", id: fixtureId };
 
   let bestOpening: { id: string; wallId: string; offset: number; d: number } | null = null;
   let bestWall: { id: string; offset: number; d: number } | null = null;

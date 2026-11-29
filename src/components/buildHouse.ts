@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { boundsOfWalls, colorForKey, dist, insetPolygon } from "@/lib/geometry";
 import { findRooms } from "@/lib/rooms";
-import { ROOM_COLORS, type FloorPlan, type Opening, type Point, type Project, type Wall } from "@/lib/types";
+import { ROOM_COLORS, type Fixture, type FloorPlan, type Opening, type Point, type Project, type Wall } from "@/lib/types";
 
 const M = 0.001;
 const FONT = '"PingFang SC","Noto Sans SC","Microsoft YaHei","WenQuanYi Micro Hei",sans-serif';
@@ -60,6 +60,9 @@ function addFloor(root: THREE.Group, floor: FloorPlan, elevation: number) {
 
   for (const wall of floor.walls) {
     addWall(root, wall, floor, elevation, brick);
+  }
+  for (const fixture of floor.fixtures ?? []) {
+    addFixture(root, fixture, floor.storyHeight, elevation);
   }
 
   const bounds = boundsOfWalls(floor.walls, 0);
@@ -125,6 +128,79 @@ function addWall(root: THREE.Group, wall: Wall, floor: FloorPlan, elevation: num
   }
   if (range.u1 > cursor + 10) commit(cursor, range.u1, 0, story);
   root.add(group);
+}
+
+function addFixture(root: THREE.Group, fixture: Fixture, storyHeight: number, elevation: number) {
+  const group = new THREE.Group();
+  group.position.set(fixture.x * M, elevation + 0.01, fixture.y * M);
+  group.rotation.y = -fixture.rotation;
+  if (fixture.kind === "stair") addStair(group, fixture, storyHeight);
+  else if (fixture.kind === "wardrobe") addWardrobe(group, fixture);
+  else addSofa(group, fixture);
+  root.add(group);
+}
+
+function addStair(group: THREE.Group, fixture: Fixture, storyHeight: number) {
+  const rise = Math.min(fixture.height, storyHeight) * M;
+  const run = fixture.depth * M;
+  const width = fixture.width * M;
+  const steps = Math.max(4, Math.min(20, Math.round(Math.min(fixture.height, storyHeight) / 165)));
+  const riser = rise / steps;
+  const tread = run / steps;
+  const material = new THREE.MeshStandardMaterial({ color: "#c4aa90", roughness: 0.86, metalness: 0 });
+  for (let index = 0; index < steps; index += 1) {
+    const height = (index + 1) * riser;
+    const box = new THREE.Mesh(
+      new THREE.BoxGeometry(width * 0.98, height, Math.max(0.04, tread * 0.96)),
+      material,
+    );
+    box.position.set(0, height / 2, -run / 2 + index * tread + tread / 2);
+    group.add(box);
+  }
+}
+
+function addWardrobe(group: THREE.Group, fixture: Fixture) {
+  const width = fixture.width * M;
+  const depth = fixture.depth * M;
+  const height = fixture.height * M;
+  const body = new THREE.Mesh(
+    new THREE.BoxGeometry(width, height, depth),
+    new THREE.MeshStandardMaterial({ color: "#8a5a32", roughness: 0.72, metalness: 0 }),
+  );
+  body.position.y = height / 2;
+  group.add(body);
+  const front = new THREE.Mesh(
+    new THREE.BoxGeometry(width * 0.9, height * 0.86, 0.02),
+    new THREE.MeshStandardMaterial({ color: "#d7b48a", roughness: 0.6, metalness: 0 }),
+  );
+  front.position.set(0, height * 0.48, depth / 2 + 0.005);
+  group.add(front);
+  const seam = new THREE.Mesh(
+    new THREE.BoxGeometry(0.02, height * 0.8, 0.03),
+    new THREE.MeshStandardMaterial({ color: "#6d4526", roughness: 0.7, metalness: 0 }),
+  );
+  seam.position.set(0, height * 0.48, depth / 2 + 0.012);
+  group.add(seam);
+}
+
+function addSofa(group: THREE.Group, fixture: Fixture) {
+  const width = fixture.width * M;
+  const depth = fixture.depth * M;
+  const height = fixture.height * M;
+  const fabric = new THREE.MeshStandardMaterial({ color: "#8d6248", roughness: 0.9, metalness: 0 });
+  const seatHeight = Math.min(height * 0.48, 0.46);
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(width * 0.86, seatHeight, depth * 0.68), fabric);
+  seat.position.set(0, seatHeight / 2, depth * 0.08);
+  group.add(seat);
+  const back = new THREE.Mesh(new THREE.BoxGeometry(width, height, Math.max(0.1, depth * 0.2)), fabric);
+  back.position.set(0, height / 2, -depth / 2 + depth * 0.1);
+  group.add(back);
+  const armHeight = seatHeight + 0.12;
+  for (const side of [-1, 1]) {
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.08, width * 0.08), armHeight, depth * 0.7), fabric);
+    arm.position.set(side * (width / 2 - width * 0.04), armHeight / 2, depth * 0.05);
+    group.add(arm);
+  }
 }
 
 function addDoor(group: THREE.Group, opening: Opening) {

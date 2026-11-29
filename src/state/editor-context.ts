@@ -1,8 +1,9 @@
 import { createContext, useContext, type MutableRefObject } from "react";
 import type { HouseViewApi } from "@/lib/view-api";
-import type { FloorId, FloorPlan, Mode, Opening, OpeningKind, Project, Selection, Tool } from "@/lib/types";
+import type { Fixture, FixtureKind, FloorId, FloorPlan, Mode, Opening, OpeningKind, Project, Selection, Tool } from "@/lib/types";
 
 export type OpeningSize = { width: number; height: number; sill: number };
+export type FixtureSize = { width: number; depth: number; height: number };
 
 export type ConfirmState = {
   title: string;
@@ -29,6 +30,7 @@ export type EditorContextValue = {
   showGhost: boolean;
   doorSize: OpeningSize;
   windowSize: OpeningSize;
+  fixtureSize: Record<FixtureKind, FixtureSize>;
   coachSeen: boolean;
   moreOpen: boolean;
   toast: string | null;
@@ -61,6 +63,8 @@ export type EditorContextValue = {
   applyThicknessToFloor: () => void;
   setShowGhost: (show: boolean) => void;
   setOpeningSize: (kind: OpeningKind, patch: Partial<OpeningSize>) => void;
+  setFixtureSize: (kind: FixtureKind, patch: Partial<FixtureSize>) => void;
+  patchFixture: (id: string, patch: Partial<Pick<Fixture, "width" | "depth" | "height" | "rotation">>) => void;
   setMoreOpen: (open: boolean) => void;
   dismissCoach: () => void;
   loadExample: () => void;

@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { drawPlan, type View } from "@/components/drawPlan";
 import { boundsOfWalls, formatMeters, roundPoint, snapDimensionPoint, snapPlanPoint, snapPointer, snapValue, snapWallShift, type SnapKind } from "@/lib/geometry";
-import { addSelectable, dimensionsInRect, hitDimension, hitTest, toggleSelectable, wallsInRect } from "@/lib/hit";
+import { angleFromHandle, fixturePose } from "@/lib/fixtures";
+import { addSelectable, dimensionsInRect, fixturesInRect, hitDimension, hitTest, nearRotateHandle, toggleSelectable, wallsInRect } from "@/lib/hit";
 import { addWall, clampOpening, floorOf, moveVertex, overlaps, placeOpening, translateWall, uid, withWalls } from "@/lib/project";
+import type { Fixture, FixtureKind } from "@/lib/types";
 import { findRooms } from "@/lib/rooms";
 import type { FloorPlan, Point } from "@/lib/types";
 import { useEditor } from "@/state/editor-context";
@@ -16,6 +18,9 @@ type Drag =
   | { kind: "opening"; pointerId: number; openingId: string; snapshot: FloorPlan }
   | { kind: "box"; pointerId: number; anchor: Point; current: Point; hit: ReturnType<typeof hitTest>; dimId: string | null }
   | { kind: "measure"; pointerId: number; origin: Point; moved: boolean; finishing: boolean }
+  | { kind: "place"; pointerId: number; placeKind: FixtureKind }
+  | { kind: "fixture"; pointerId: number; id: string; origin: Point; snapshot: FloorPlan }
+  | { kind: "spin"; pointerId: number; id: string; snapshot: FloorPlan }
   | { kind: "pending"; pointerId: number; x: number; y: number; world: Point; hit: ReturnType<typeof hitTest>; dimId: string | null };
 
 export function PlanCanvas() {
@@ -28,6 +33,7 @@ export function PlanCanvas() {
   const dragRef = useRef<Drag | null>(null);
   const draftRef = useRef<{ a: Point; b: Point; kind: SnapKind } | null>(null);
   const measureRef = useRef<{ a: Point; b: Point; kind: SnapKind } | null>(null);
+  const fixtureGhostRef = useRef<Omit<Fixture, "id"> | null>(null);
   const measureAnchorRef = useRef<Point | null>(null);
   const epochSeen = useRef(editor.toolEpoch);
   const [measureStep, setMeasureStep] = useState<1 | 2>(1);
@@ -60,6 +66,7 @@ export function PlanCanvas() {
       hover: hoverRef.current,
       cursor: cursorRef.current,
       snapMark: current.tool === "dimension",
+      fixtureGhost: fixtureGhostRef.current,
       grid: current.grid,
       view: viewRef.current,
     });
@@ -230,12 +237,26 @@ export function PlanCanvas() {
       redraw();
       return;
     }
+    if (current.tool === "stair" || current.tool === "wardrobe" || current.tool === "sofa") {
+      const pose = fixturePose(current.tool, world, floor.walls, current.grid, current.fixtureSize[current.tool]);
+      fixtureGhostRef.current = { kind: current.tool, ...pose };
+      dragRef.current = { kind: "place", pointerId: event.pointerId, placeKind: current.tool };
+      redraw();
+      return;
+    }
     if (current.tool === "wall") {
       shiftRef.current = event.shiftKey;
       const snapped = snapPlanPoint(world, floor.walls, current.grid, viewRef.current.scale);
       cursorRef.current = snapped;
       draftRef.current = { a: snapped.point, b: snapped.point, kind: snapped.kind };
       dragRef.current = { kind: "draw", pointerId: event.pointerId, start: snapped.point };
+      redraw();
+      return;
+    }
+    const selectedId = current.selection?.type === "fixture" && current.selection.ids.length === 1 ? current.selection.ids[0] : null;
+    const selectedFixture = selectedId ? floor.fixtures.find((item) => item.id === selectedId) ?? null : null;
+    if (current.tool === "select" && selectedFixture && nearRotateHandle(world, selectedFixture, viewRef.current.scale)) {
+      dragRef.current = { kind: "spin", pointerId: event.pointerId, id: selectedFixture.id, snapshot: floor };
       redraw();
       return;
     }
@@ -343,6 +364,13 @@ export function PlanCanvas() {
       return;
     }
 
+    if (drag.kind === "place") {
+      const pose = fixturePose(drag.placeKind, world, floor.walls, current.grid, current.fixtureSize[drag.placeKind]);
+      fixtureGhostRef.current = { kind: drag.placeKind, ...pose };
+      redraw();
+      return;
+    }
+
     if (drag.kind === "draw") {
       lastWorldRef.current = world;
       shiftRef.current = event.shiftKey;
@@ -377,7 +405,11 @@ export function PlanCanvas() {
         dragRef.current = { kind: "pan", pointerId: drag.pointerId, x: event.clientX, y: event.clientY };
         return;
       }
-      if (current.tool === "select" && hit?.type === "vertex") {
+      if (current.tool === "select" && hit?.type === "fixture") {
+        dragRef.current = { kind: "fixture", pointerId: drag.pointerId, id: hit.id, origin: drag.world, snapshot: floor };
+        current.select({ type: "fixture", ids: [hit.id] });
+        hoverRef.current = null;
+      } else if (current.tool === "select" && hit?.type === "vertex") {
         dragRef.current = { kind: "vertex", pointerId: drag.pointerId, from: hit.point, wallId: hit.wallId, snapshot: floor };
         const selected = current.selection?.type === "wall" ? current.selection.ids : [];
         if (selected.length !== 1 || selected[0] !== hit.wallId) current.select({ type: "wall", ids: [hit.wallId] });
@@ -421,6 +453,31 @@ export function PlanCanvas() {
       cursorRef.current = snapped.kind === "endpoint" ? snapped : null;
       const moved = moveVertex(drag.snapshot.walls, drag.from, snapped.point, drag.wallId);
       previewRef.current = withWalls(drag.snapshot, moved);
+      redraw();
+      return;
+    }
+
+    if (drag.kind === "fixture") {
+      const item = drag.snapshot.fixtures.find((fixture) => fixture.id === drag.id);
+      if (!item) return;
+      const x = snapValue(item.x + world.x - drag.origin.x, current.grid);
+      const y = snapValue(item.y + world.y - drag.origin.y, current.grid);
+      previewRef.current = {
+        ...drag.snapshot,
+        fixtures: drag.snapshot.fixtures.map((fixture) => (fixture.id === item.id ? { ...fixture, x, y } : fixture)),
+      };
+      redraw();
+      return;
+    }
+
+    if (drag.kind === "spin") {
+      const item = drag.snapshot.fixtures.find((fixture) => fixture.id === drag.id);
+      if (!item) return;
+      const rotation = angleFromHandle({ x: item.x, y: item.y }, world);
+      previewRef.current = {
+        ...drag.snapshot,
+        fixtures: drag.snapshot.fixtures.map((fixture) => (fixture.id === item.id ? { ...fixture, rotation } : fixture)),
+      };
       redraw();
       return;
     }
@@ -487,6 +544,22 @@ export function PlanCanvas() {
       return;
     }
 
+    if (drag.kind === "place") {
+      const ghost = fixtureGhostRef.current;
+      fixtureGhostRef.current = null;
+      if (ghost && (ghost.kind === "stair" || ghost.kind === "wardrobe" || ghost.kind === "sofa")) {
+        const id = uid(ghost.kind);
+        current.applyFloor(
+          { ...floor, fixtures: [...floor.fixtures, { ...ghost, id }] },
+          { selection: { type: "fixture", ids: [id] }, toast: `已放下${ghost.kind === "stair" ? "楼梯" : ghost.kind === "wardrobe" ? "衣柜" : "沙发"}。` },
+        );
+        current.setTool("select");
+        navigator.vibrate?.(8);
+      }
+      redraw();
+      return;
+    }
+
     if (drag.kind === "draw") {
       const draft = draftRef.current;
       draftRef.current = null;
@@ -509,7 +582,8 @@ export function PlanCanvas() {
       boxRef.current = null;
       const moved = Math.hypot(drag.current.x - drag.anchor.x, drag.current.y - drag.anchor.y) * viewRef.current.scale;
       if (moved < 28) {
-        if (drag.dimId) current.select(toggleSelectable(current.selection, "dimension", drag.dimId));
+        if (drag.hit?.type === "fixture") current.select(toggleSelectable(current.selection, "fixture", drag.hit.id));
+        else if (drag.dimId) current.select(toggleSelectable(current.selection, "dimension", drag.dimId));
         else {
           const wallId = drag.hit?.type === "wall" ? drag.hit.id : drag.hit?.type === "vertex" ? drag.hit.wallId : null;
           if (wallId) current.select(toggleSelectable(current.selection, "wall", wallId));
@@ -517,7 +591,8 @@ export function PlanCanvas() {
       } else {
         const ids = wallsInRect(floor.walls, drag.anchor, drag.current);
         const dimIds = dimensionsInRect(floor.dimensions, drag.anchor, drag.current, viewRef.current.scale);
-        if (ids.length > 0 || dimIds.length > 0) current.select(addSelectable(current.selection, ids, dimIds));
+        const fixtureIds = fixturesInRect(floor.fixtures, drag.anchor, drag.current);
+        if (ids.length > 0 || dimIds.length > 0 || fixtureIds.length > 0) current.select(addSelectable(current.selection, ids, dimIds, fixtureIds));
       }
       redraw();
       return;
@@ -526,11 +601,17 @@ export function PlanCanvas() {
     if (drag.kind === "pending") {
       const hit = drag.hit;
       if (current.tool === "multi") {
-        if (drag.dimId) current.select(toggleSelectable(current.selection, "dimension", drag.dimId));
+        if (hit?.type === "fixture") current.select(toggleSelectable(current.selection, "fixture", hit.id));
+        else if (drag.dimId) current.select(toggleSelectable(current.selection, "dimension", drag.dimId));
         else {
           const wallId = hit?.type === "wall" ? hit.id : hit?.type === "vertex" ? hit.wallId : null;
           if (wallId) current.select(toggleSelectable(current.selection, "wall", wallId));
         }
+        redraw();
+        return;
+      }
+      if (hit?.type === "fixture" && current.tool === "select") {
+        current.select({ type: "fixture", ids: [hit.id] });
         redraw();
         return;
       }
@@ -564,7 +645,7 @@ export function PlanCanvas() {
       return;
     }
 
-    if (drag.kind === "wall" || drag.kind === "vertex" || drag.kind === "opening") {
+    if (drag.kind === "wall" || drag.kind === "vertex" || drag.kind === "opening" || drag.kind === "fixture" || drag.kind === "spin") {
       const preview = previewRef.current;
       previewRef.current = null;
       if (preview && JSON.stringify(preview) !== JSON.stringify(drag.snapshot)) {
@@ -572,7 +653,9 @@ export function PlanCanvas() {
           ? { type: "opening" as const, id: drag.openingId }
           : drag.kind === "wall"
             ? { type: "wall" as const, ids: [drag.wallId] }
-            : current.selection;
+            : drag.kind === "fixture" || drag.kind === "spin"
+              ? { type: "fixture" as const, ids: [drag.id] }
+              : current.selection;
         current.applyFloor(preview, { selection: keep });
       }
       redraw();
@@ -583,6 +666,7 @@ export function PlanCanvas() {
     const pts = [...pointers.current.values()];
     if (pts.length < 2) return;
     draftRef.current = null;
+    fixtureGhostRef.current = null;
     measureRef.current = null;
     measureAnchorRef.current = null;
     setMeasureStep(1);
@@ -633,13 +717,16 @@ export function PlanCanvas() {
     ? editor.selection.ids.length
     : editor.selection?.type === "dimension"
       ? editor.selection.ids.length
+      : editor.selection?.type === "fixture"
+      ? editor.selection.ids.length
       : editor.selection?.type === "group"
-        ? editor.selection.walls.length + editor.selection.dimensions.length
+        ? editor.selection.walls.length + editor.selection.dimensions.length + editor.selection.fixtures.length
         : 0;
   if (epochSeen.current !== editor.toolEpoch) {
     epochSeen.current = editor.toolEpoch;
     measureAnchorRef.current = null;
     measureRef.current = null;
+    fixtureGhostRef.current = null;
     cursorRef.current = null;
     if (measureStep !== 1) setMeasureStep(1);
   }
@@ -690,10 +777,18 @@ export function PlanCanvas() {
           </div>
         ) : null}
 
+        {editor.tool === "stair" || editor.tool === "wardrobe" || editor.tool === "sofa" ? (
+          <div className="pointer-events-none absolute inset-x-3 top-16 flex justify-center">
+            <div className="rounded-full bg-white/95 px-3 py-2 text-sm font-medium shadow-sm ring-1 ring-black/5">
+              点在地面上放下{editor.tool === "stair" ? "楼梯" : editor.tool === "wardrobe" ? "衣柜" : "沙发"}
+            </div>
+          </div>
+        ) : null}
+
         {editor.tool === "multi" && selectedCount === 0 ? (
           <div className="pointer-events-none absolute inset-x-3 top-16 flex justify-center">
             <div className="rounded-full bg-white/95 px-3 py-2 text-sm font-medium shadow-sm ring-1 ring-black/5">
-              点墙或尺寸加入或去掉，按住拖动可框选
+              点墙、尺寸或家具加入或去掉，按住拖动可框选
             </div>
           </div>
         ) : null}

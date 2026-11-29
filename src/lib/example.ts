@@ -90,6 +90,7 @@ export function createExampleProject(): Project {
       { id: uid("room"), x: 8100, y: 1800, name: "餐厅" },
     ],
     dimensions: [],
+    fixtures: [],
   };
 
   const upperWalls = [
@@ -122,6 +123,7 @@ export function createExampleProject(): Project {
       { id: uid("room"), x: 9000, y: 4500, name: "东卧" },
     ],
     dimensions: [],
+    fixtures: [],
   };
 
   return replaceFloor(replaceFloor({ ...createEmptyProject(), activeFloor: 1 }, ground), upper);

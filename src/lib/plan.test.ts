@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createExampleProject } from "@/lib/example";
 import { buildingAreaMm2 } from "@/lib/building-area";
+import { fixturePose, pointInFixture } from "@/lib/fixtures";
 import { formatMeters, insetPolygon, parallelOffsets, signedArea, snapAxisToParallel, snapDimensionPoint, snapPlanPoint, snapPointer, snapWallShift, wallSpans } from "@/lib/geometry";
 import { parseProjectFile } from "@/lib/storage";
 import { hitTest } from "@/lib/hit";
@@ -220,6 +221,7 @@ describe("edits keep a rectangular house square", () => {
       openings: [],
       labels: [],
       dimensions: [],
+      fixtures: [],
     };
     const hit = hitTest({ x: 4030, y: 20 }, floor, [], 0.05, { vertices: true, preferWallId: "e" });
     expect(hit).toEqual({ type: "vertex", point: { x: 4000, y: 0 }, wallId: "e" });
@@ -324,6 +326,42 @@ describe("building area", () => {
     const outside = centerline + 2 * (8000 + 6000) * 120;
     expect(buildingAreaMm2(shell(false))).toBeCloseTo(outside, -2);
     expect(buildingAreaMm2(shell(true))).toBeCloseTo(outside, -2);
+  });
+});
+
+describe("fixtures", () => {
+  it("keeps a rotated sofa footprint under the cursor that sits on it", () => {
+    const sofa = {
+      id: "s",
+      kind: "sofa" as const,
+      x: 1000,
+      y: 2000,
+      rotation: Math.PI / 2,
+      width: 2100,
+      depth: 900,
+      height: 820,
+    };
+    expect(pointInFixture({ x: 1000, y: 2000 }, sofa)).toBe(true);
+    expect(pointInFixture({ x: 1000, y: 2000 + 800 }, sofa)).toBe(true);
+    expect(pointInFixture({ x: 1000 - 800, y: 2000 }, sofa)).toBe(false);
+  });
+
+  it("puts a wardrobe's back against a nearby wall", () => {
+    const walls = [{ id: "n", a: { x: 0, y: 0 }, b: { x: 6000, y: 0 }, thickness: 240 }];
+    const pose = fixturePose("wardrobe", { x: 3000, y: 200 }, walls, 100, { width: 1800, depth: 600, height: 2400 });
+    expect(pose.y).toBeGreaterThan(100);
+    expect(pose.depth).toBe(600);
+  });
+
+  it("still opens a plan that has no furniture", () => {
+    const project = createExampleProject();
+    const raw = JSON.parse(JSON.stringify({ app: "cunju-caotu", version: 1, project })) as {
+      project: { floors: { fixtures?: unknown }[] };
+    };
+    delete raw.project.floors[0].fixtures;
+    delete raw.project.floors[1].fixtures;
+    const loaded = parseProjectFile(JSON.stringify(raw));
+    expect(loaded.floors[0].fixtures).toEqual([]);
   });
 });
 

@@ -39,6 +39,21 @@ export type Dimension = {
   b: Point;
 };
 
+export type FixtureKind = "stair" | "wardrobe" | "sofa";
+
+export type Fixture = {
+  id: string;
+  kind: FixtureKind;
+  /** Footprint center, millimeters. */
+  x: number;
+  y: number;
+  /** Clockwise radians on the plan. 0 keeps the width along +x. */
+  rotation: number;
+  width: number;
+  depth: number;
+  height: number;
+};
+
 export type FloorPlan = {
   level: FloorId;
   storyHeight: number;
@@ -46,6 +61,7 @@ export type FloorPlan = {
   openings: Opening[];
   labels: RoomLabel[];
   dimensions: Dimension[];
+  fixtures: Fixture[];
 };
 
 export type Project = {
@@ -53,7 +69,7 @@ export type Project = {
   floors: [FloorPlan, FloorPlan];
 };
 
-export type Tool = "wall" | "door" | "window" | "select" | "multi" | "dimension";
+export type Tool = "wall" | "door" | "window" | "stair" | "wardrobe" | "sofa" | "select" | "multi" | "dimension";
 
 export type Mode = "2d" | "3d";
 
@@ -62,7 +78,8 @@ export type Selection =
   | { type: "opening"; id: string }
   | { type: "room"; key: string }
   | { type: "dimension"; ids: string[] }
-  | { type: "group"; walls: string[]; dimensions: string[] }
+  | { type: "fixture"; ids: string[] }
+  | { type: "group"; walls: string[]; dimensions: string[]; fixtures: string[] }
   | null;
 
 export type RoomFace = {
@@ -92,6 +109,18 @@ export const LIMITS = {
 
 export const DOOR_DEFAULT = { width: 900, height: 2100, sill: 0 };
 export const WINDOW_DEFAULT = { width: 1500, height: 1500, sill: 900 };
+
+export const FIXTURE_DEFAULTS: Record<FixtureKind, { width: number; depth: number; height: number }> = {
+  stair: { width: 1100, depth: 3200, height: 3000 },
+  wardrobe: { width: 1800, depth: 600, height: 2400 },
+  sofa: { width: 2100, depth: 900, height: 820 },
+};
+
+export const FIXTURE_LABEL: Record<FixtureKind, string> = {
+  stair: "楼梯",
+  wardrobe: "衣柜",
+  sofa: "沙发",
+};
 
 export const ROOM_NAME_PRESETS = ["堂屋", "卧室", "厨房", "餐厅", "卫生间", "过厅", "储藏", "阳台"];
 

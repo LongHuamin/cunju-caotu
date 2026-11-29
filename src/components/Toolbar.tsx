@@ -1,4 +1,4 @@
-import { DoorOpen, Ellipsis, MousePointer2, PenLine, RectangleHorizontal, Redo2, Ruler, SquareDashedMousePointer, Trash2, Undo2 } from "lucide-react";
+import { Columns2, DoorOpen, Ellipsis, MousePointer2, PenLine, RectangleHorizontal, Redo2, Ruler, Sofa, SquareDashedMousePointer, Trash2, TrendingUp, Undo2 } from "lucide-react";
 import { formatMeters } from "@/lib/geometry";
 import { floorOf } from "@/lib/project";
 import { LIMITS, type Tool } from "@/lib/types";
@@ -10,6 +10,9 @@ const tools: { id: Tool; label: string; icon: typeof PenLine }[] = [
   { id: "wall", label: "画墙", icon: PenLine },
   { id: "door", label: "门", icon: DoorOpen },
   { id: "window", label: "窗", icon: RectangleHorizontal },
+  { id: "stair", label: "楼梯", icon: TrendingUp },
+  { id: "wardrobe", label: "衣柜", icon: Columns2 },
+  { id: "sofa", label: "沙发", icon: Sofa },
   { id: "select", label: "移动", icon: MousePointer2 },
   { id: "multi", label: "多选", icon: SquareDashedMousePointer },
   { id: "dimension", label: "添加尺寸", icon: Ruler },

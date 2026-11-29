@@ -14,7 +14,8 @@ import {
   withWalls,
 } from "@/lib/project";
 import { emptySettings, loadPersisted, parseProjectFile, savePersisted, serializeProject } from "@/lib/storage";
-import { LIMITS, type FloorId, type FloorPlan, type Mode, type Opening, type Project, type Selection, type Tool } from "@/lib/types";
+import { clampFixtureSize, snapAngle } from "@/lib/fixtures";
+import { FIXTURE_DEFAULTS, LIMITS, type FixtureKind, type FloorId, type FloorPlan, type Mode, type Opening, type Project, type Selection, type Tool } from "@/lib/types";
 import type { HouseViewApi } from "@/lib/view-api";
 import { EditorContext, type ApplyOptions, type ConfirmState, type EditorContextValue } from "@/state/editor-context";
 
@@ -33,6 +34,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   const [showGhost, setShowGhost] = useState(boot.showGhost);
   const [doorSize, setDoorSize] = useState({ width: 900, height: 2100, sill: 0 });
   const [windowSize, setWindowSize] = useState({ width: 1500, height: 1500, sill: 900 });
+  const [fixtureSize, setFixtureSizeState] = useState({ ...FIXTURE_DEFAULTS });
   const [coachSeen, setCoachSeen] = useState(boot.coachSeen);
   const [moreOpen, setMoreOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -168,6 +170,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     showGhost,
     doorSize,
     windowSize,
+    fixtureSize,
     coachSeen,
     moreOpen,
     toast,
@@ -209,7 +212,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     },
     deleteSelection: () => {
       if (!selection) {
-        showToast("先点一下要删除的墙、门、窗或尺寸。");
+        showToast("先点一下要删除的墙、门、窗、尺寸或家具。");
         return;
       }
       if (selection.type === "room") {
@@ -225,17 +228,28 @@ export function EditorProvider({ children }: { children: ReactNode }) {
         );
         return;
       }
+      if (selection.type === "fixture") {
+        const ids = new Set(selection.ids);
+        const count = ids.size;
+        updateActive(
+          (floor) => ({ ...floor, fixtures: floor.fixtures.filter((item) => !ids.has(item.id)) }),
+          { selection: null, toast: count > 1 ? `已删除 ${count} 件。` : "已删除。" },
+        );
+        return;
+      }
       if (selection.type === "group") {
         const walls = new Set(selection.walls);
         const dims = new Set(selection.dimensions);
+        const fixtures = new Set(selection.fixtures);
         updateActive(
           (floor) => ({
             ...floor,
             walls: floor.walls.filter((wall) => !walls.has(wall.id)),
             openings: floor.openings.filter((opening) => !walls.has(opening.wallId)),
             dimensions: floor.dimensions.filter((item) => !dims.has(item.id)),
+            fixtures: floor.fixtures.filter((item) => !fixtures.has(item.id)),
           }),
-          { selection: null, toast: "已删除选中的墙和尺寸。" },
+          { selection: null, toast: "已删除选中的内容。" },
         );
         return;
       }
@@ -326,6 +340,27 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       }, { toast: "这一层的墙已改成这个厚度。" });
     },
     setShowGhost,
+    setFixtureSize: (kind: FixtureKind, patch) => {
+      setFixtureSizeState((current) => ({
+        ...current,
+        [kind]: clampFixtureSize(kind, { ...current[kind], ...patch }),
+      }));
+    },
+    patchFixture: (id, patch) => {
+      updateActive((floor) => ({
+        ...floor,
+        fixtures: floor.fixtures.map((item) => {
+          if (item.id !== id) return item;
+          const size = clampFixtureSize(item.kind, {
+            width: patch.width ?? item.width,
+            depth: patch.depth ?? item.depth,
+            height: patch.height ?? item.height,
+          });
+          const rotation = patch.rotation === undefined ? item.rotation : snapAngle(patch.rotation);
+          return { ...item, ...size, rotation };
+        }),
+      }), { coalesce: `fix-${id}-${Object.keys(patch).join("")}`, selection: { type: "fixture", ids: [id] } });
+    },
     setOpeningSize: (kind, patch) => {
       const clampSize = (current: { width: number; height: number; sill: number }) => ({
         width: Math.min(LIMITS.maxOpeningWidth, Math.max(LIMITS.minOpeningWidth, Math.round(patch.width ?? current.width))),
@@ -447,6 +482,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     defaultThickness,
     doorSize,
     windowSize,
+    fixtureSize,
     fitToken,
     toolEpoch,
     grid,
@@ -485,12 +521,19 @@ function validSelection(current: Project, selection: Selection): Selection {
     const ids = selection.ids.filter((id) => floor.dimensions.some((item) => item.id === id));
     return ids.length > 0 ? { type: "dimension", ids } : null;
   }
+  if (selection.type === "fixture") {
+    const ids = selection.ids.filter((id) => floor.fixtures.some((item) => item.id === id));
+    return ids.length > 0 ? { type: "fixture", ids } : null;
+  }
   if (selection.type === "group") {
     const walls = selection.walls.filter((id) => floor.walls.some((wall) => wall.id === id));
     const dimensions = selection.dimensions.filter((id) => floor.dimensions.some((item) => item.id === id));
-    if (walls.length > 0 && dimensions.length > 0) return { type: "group", walls, dimensions };
+    const fixtures = selection.fixtures.filter((id) => floor.fixtures.some((item) => item.id === id));
+    const filled = [walls, dimensions, fixtures].filter((list) => list.length > 0).length;
+    if (filled > 1) return { type: "group", walls, dimensions, fixtures };
     if (walls.length > 0) return { type: "wall", ids: walls };
     if (dimensions.length > 0) return { type: "dimension", ids: dimensions };
+    if (fixtures.length > 0) return { type: "fixture", ids: fixtures };
     return null;
   }
   return findRooms(floor.walls).some((room) => room.key === selection.key) ? selection : null;

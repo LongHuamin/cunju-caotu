@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { formatArea, formatMeters } from "@/lib/geometry";
 import { floorOf, roomDisplayName, wallLength } from "@/lib/project";
 import { findRooms } from "@/lib/rooms";
-import { LIMITS, ROOM_NAME_PRESETS } from "@/lib/types";
+import { FIXTURE_LABEL, LIMITS, ROOM_NAME_PRESETS, type FixtureKind } from "@/lib/types";
 import { useEditor } from "@/state/editor-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -31,6 +31,9 @@ export function Inspector() {
   if (!selection && placing) {
     return <OpeningMetrics kind={editor.tool === "door" ? "door" : "window"} />;
   }
+  if (!selection && (editor.tool === "stair" || editor.tool === "wardrobe" || editor.tool === "sofa")) {
+    return <FixtureMetrics kind={editor.tool} />;
+  }
 
   if (!selection) {
     if (!desktop) return null;
@@ -40,7 +43,7 @@ export function Inspector() {
         <ol className="mt-3 space-y-2 text-sm leading-6 text-muted-foreground">
           <li>1. 点「画墙」，按住拖出一道墙。用「移动」拖两端的圆点，可以拉长或缩短。</li>
           <li>2. 围成闭合的一圈，就会出现房间。点房间可以起名。</li>
-          <li>3. 点「门」或「窗」，先填毫米尺寸，再点在墙上。</li>
+          <li>3. 点「门」或「窗」放在墙上。点「楼梯」「衣柜」「沙发」，再点在地面上，选中后可以拖动和旋转。</li>
           <li>4. 点「添加尺寸」，再点两个位置，标出它们之间的距离。点「多选」可以一次删掉几面墙或几条尺寸。</li>
           <li>5. 左侧「看3D」看整栋。画完一层，可以切到二层继续。</li>
         </ol>
@@ -48,13 +51,51 @@ export function Inspector() {
     );
   }
 
+  if (selection.type === "fixture" && selection.ids.length === 1) {
+    const fixture = floor.fixtures.find((item) => item.id === selection.ids[0]);
+    if (!fixture) return null;
+    return (
+      <section className="space-y-3 p-3">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold">{FIXTURE_LABEL[fixture.kind]}</h2>
+            <p className="text-xs text-muted-foreground">拖动可以挪位置。左转、右转每次 15 度，手机上不用键盘。</p>
+          </div>
+          <Button type="button" variant="destructive" onClick={editor.deleteSelection}>删除</Button>
+        </div>
+        <div className="flex gap-2">
+          <Button type="button" variant="outline" className="h-11 flex-1 bg-white font-bold" onClick={() => editor.patchFixture(fixture.id, { rotation: fixture.rotation - Math.PI / 12 })}>左转</Button>
+          <Button type="button" variant="outline" className="h-11 flex-1 bg-white font-bold" onClick={() => editor.patchFixture(fixture.id, { rotation: fixture.rotation + Math.PI / 12 })}>右转</Button>
+        </div>
+        <FixtureFields
+          kind={fixture.kind}
+          width={fixture.width}
+          depth={fixture.depth}
+          height={fixture.height}
+          onChange={(patch) => editor.patchFixture(fixture.id, patch)}
+        />
+      </section>
+    );
+  }
+
+  if (selection.type === "fixture") {
+    return (
+      <section className="space-y-3 p-3">
+        <h2 className="text-base font-bold">已选 {selection.ids.length} 件</h2>
+        <p className="text-xs text-muted-foreground">可以一次删除这些楼梯、衣柜或沙发。</p>
+        <Button type="button" variant="destructive" className="h-11 w-full font-bold" onClick={editor.deleteSelection}>删除</Button>
+      </section>
+    );
+  }
+
   if (selection.type === "dimension" || selection.type === "group") {
     const dimIds = selection.type === "dimension" ? selection.ids : selection.dimensions;
     const wallCount = selection.type === "group" ? selection.walls.length : 0;
+    const fixtureCount = selection.type === "group" ? selection.fixtures.length : 0;
     const dims = floor.dimensions.filter((item) => dimIds.includes(item.id));
     const length = dims.reduce((sum, item) => sum + Math.hypot(item.b.x - item.a.x, item.b.y - item.a.y), 0);
     const title = selection.type === "group"
-      ? `已选 ${wallCount} 面墙、${dims.length} 条尺寸`
+      ? `已选 ${wallCount} 面墙、${dims.length} 条尺寸、${fixtureCount} 件家具`
       : dims.length > 1
         ? `已选 ${dims.length} 条尺寸`
         : `尺寸 · ${formatMeters(length)}`;
@@ -183,6 +224,49 @@ function OpeningMetrics({ kind }: { kind: "door" | "window" }) {
       </div>
       <SizeFields kind={kind} width={size.width} height={size.height} sill={size.sill} onChange={(patch) => editor.setOpeningSize(kind, patch)} />
     </section>
+  );
+}
+
+function FixtureMetrics({ kind }: { kind: FixtureKind }) {
+  const editor = useEditor();
+  const size = editor.fixtureSize[kind];
+  return (
+    <section className="space-y-3 p-3">
+      <div>
+        <h2 className="text-base font-bold">放{FIXTURE_LABEL[kind]}</h2>
+        <p className="text-xs text-muted-foreground">
+          {kind === "stair"
+            ? "点在地面上放下一段直跑楼梯。提升高度一般等于层高，立体图里会接到上一层。"
+            : "点在地面上放下。靠近墙时，背面会贴着墙。选中后可以改毫米尺寸。"}
+        </p>
+      </div>
+      <FixtureFields kind={kind} width={size.width} depth={size.depth} height={size.height} onChange={(patch) => editor.setFixtureSize(kind, patch)} />
+    </section>
+  );
+}
+
+function FixtureFields({
+  kind,
+  width,
+  depth,
+  height,
+  onChange,
+}: {
+  kind: FixtureKind;
+  width: number;
+  depth: number;
+  height: number;
+  onChange: (patch: { width?: number; depth?: number; height?: number }) => void;
+}) {
+  const widthLabel = kind === "stair" ? "梯宽" : kind === "wardrobe" ? "柜宽" : "沙发宽";
+  const depthLabel = kind === "stair" ? "进深" : kind === "wardrobe" ? "柜深" : "沙发深";
+  const heightLabel = kind === "stair" ? "提升" : "高度";
+  return (
+    <div className="flex flex-wrap gap-2">
+      <MmField label={widthLabel} value={width} onCommit={(mm) => onChange({ width: mm })} />
+      <MmField label={depthLabel} value={depth} onCommit={(mm) => onChange({ depth: mm })} />
+      <MmField label={heightLabel} value={height} onCommit={(mm) => onChange({ height: mm })} />
+    </div>
   );
 }
 

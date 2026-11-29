@@ -1,6 +1,7 @@
+import { fixtureAxes, rotateHandlePoint } from "@/lib/fixtures";
 import { colorForKey, dimensionDisplay, formatArea, formatMeters, parallelOffsets, wallSpans, type OffsetDim } from "@/lib/geometry";
 import { roomDisplayName } from "@/lib/project";
-import { ROOM_COLORS, type FloorPlan, type Opening, type Point, type Selection, type Wall } from "@/lib/types";
+import { FIXTURE_LABEL, ROOM_COLORS, type Fixture, type FloorPlan, type Opening, type Point, type Selection, type Wall } from "@/lib/types";
 import type { SnapKind } from "@/lib/geometry";
 import type { RoomFace } from "@/lib/types";
 
@@ -22,6 +23,7 @@ export type PlanDrawInput = {
   hover: Point | null;
   cursor: { point: Point; kind: SnapKind } | null;
   snapMark: boolean;
+  fixtureGhost: Omit<Fixture, "id"> | null;
   grid: number;
   view: View;
 };
@@ -75,6 +77,13 @@ export function drawPlan(canvas: HTMLCanvasElement, input: PlanDrawInput) {
       drawWallLabel(ctx, { ...wall, a: span.a, b: span.b }, view, side, force, INK);
     }
   }
+  for (const fixture of input.floor.fixtures ?? []) {
+    drawFixture(ctx, fixture, view, fixtureIsSelected(input.selection, fixture.id), false);
+  }
+  if (input.fixtureGhost) drawFixture(ctx, { ...input.fixtureGhost, id: "ghost" }, view, false, true);
+  const singleFixtureId = input.selection?.type === "fixture" && input.selection.ids.length === 1 ? input.selection.ids[0] : null;
+  const singleFixture = singleFixtureId ? (input.floor.fixtures ?? []).find((item) => item.id === singleFixtureId) ?? null : null;
+  if (singleFixture) drawRotateHandle(ctx, singleFixture, view);
   for (const dimension of input.floor.dimensions) {
     drawDimension(ctx, dimension.a, dimension.b, view, dimensionIsSelected(input.selection, dimension.id), false);
   }
@@ -114,6 +123,115 @@ export function drawPlan(canvas: HTMLCanvasElement, input: PlanDrawInput) {
   }
   if (input.box) drawBox(ctx, input.box, view);
   drawScaleBar(ctx, height, view.scale);
+}
+
+function fixtureIsSelected(selection: Selection, id: string): boolean {
+  if (selection?.type === "fixture") return selection.ids.includes(id);
+  if (selection?.type === "group") return selection.fixtures.includes(id);
+  return false;
+}
+
+function drawFixture(ctx: CanvasRenderingContext2D, fixture: Fixture, view: View, selected: boolean, ghost: boolean) {
+  const width = fixture.width * view.scale;
+  const depth = fixture.depth * view.scale;
+  if (width < 2 || depth < 2) return;
+  ctx.save();
+  ctx.translate(fixture.x * view.scale + view.x, fixture.y * view.scale + view.y);
+  ctx.rotate(fixture.rotation);
+  ctx.globalAlpha = ghost ? 0.55 : 1;
+  ctx.lineWidth = selected ? 2.5 : 1.5;
+  ctx.strokeStyle = selected ? BRICK : "#5c4636";
+  ctx.fillStyle = fixture.kind === "sofa" ? "#e7d3c0" : fixture.kind === "wardrobe" ? "#f4e7d4" : "#f7f1e8";
+  ctx.beginPath();
+  ctx.rect(-width / 2, -depth / 2, width, depth);
+  ctx.fill();
+  ctx.stroke();
+  if (fixture.kind === "stair") drawStairSymbol(ctx, width, depth);
+  else if (fixture.kind === "wardrobe") drawWardrobeSymbol(ctx, width, depth);
+  else drawSofaSymbol(ctx, width, depth);
+  if (selected && width > 28) {
+    ctx.fillStyle = INK;
+    ctx.font = `600 11px ${FONT}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(`${formatMeters(fixture.width)} × ${formatMeters(fixture.depth)}`, 0, 0);
+  } else if (Math.min(width, depth) > 22) {
+    ctx.fillStyle = "#5c4636";
+    ctx.font = `700 12px ${FONT}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(FIXTURE_LABEL[fixture.kind], 0, 0);
+  }
+  ctx.restore();
+}
+
+function drawStairSymbol(ctx: CanvasRenderingContext2D, width: number, depth: number) {
+  const treads = Math.max(4, Math.min(14, Math.round(depth / 14)));
+  ctx.beginPath();
+  ctx.strokeStyle = "#5c4636";
+  ctx.lineWidth = 1;
+  for (let index = 1; index < treads; index += 1) {
+    const y = -depth / 2 + (depth * index) / treads;
+    ctx.moveTo(-width / 2 + 3, y);
+    ctx.lineTo(width / 2 - 3, y);
+  }
+  ctx.stroke();
+  const tip = depth / 2 - 8;
+  ctx.beginPath();
+  ctx.moveTo(0, -depth / 2 + 10);
+  ctx.lineTo(0, tip - 8);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(0, tip);
+  ctx.lineTo(-7, tip - 12);
+  ctx.lineTo(7, tip - 12);
+  ctx.closePath();
+  ctx.fillStyle = "#5c4636";
+  ctx.fill();
+}
+
+function drawWardrobeSymbol(ctx: CanvasRenderingContext2D, width: number, depth: number) {
+  ctx.beginPath();
+  ctx.strokeStyle = "#6b4b2a";
+  ctx.lineWidth = 1.5;
+  ctx.moveTo(-width / 2 + 4, depth / 2 - 7);
+  ctx.lineTo(width / 2 - 4, depth / 2 - 7);
+  ctx.moveTo(0, -depth / 2 + 4);
+  ctx.lineTo(0, depth / 2 - 7);
+  ctx.stroke();
+}
+
+function drawSofaSymbol(ctx: CanvasRenderingContext2D, width: number, depth: number) {
+  const back = Math.max(6, depth * 0.22);
+  ctx.fillStyle = "#8b6248";
+  ctx.fillRect(-width / 2, -depth / 2, width, back);
+  ctx.strokeRect(-width / 2, -depth / 2, width, back);
+  ctx.fillStyle = "#c9aa90";
+  ctx.fillRect(-width / 2 + 4, -depth / 2 + back, 5, depth - back - 4);
+  ctx.fillRect(width / 2 - 9, -depth / 2 + back, 5, depth - back - 4);
+}
+
+function drawRotateHandle(ctx: CanvasRenderingContext2D, fixture: Fixture, view: View) {
+  const handle = rotateHandlePoint(fixture);
+  const center = { x: fixture.x * view.scale + view.x, y: fixture.y * view.scale + view.y };
+  const screen = { x: handle.x * view.scale + view.x, y: handle.y * view.scale + view.y };
+  const axis = fixtureAxes(fixture.rotation);
+  const edge = {
+    x: center.x + axis.y.x * (fixture.depth / 2) * view.scale,
+    y: center.y + axis.y.y * (fixture.depth / 2) * view.scale,
+  };
+  ctx.beginPath();
+  ctx.moveTo(edge.x, edge.y);
+  ctx.lineTo(screen.x, screen.y);
+  ctx.strokeStyle = BRICK;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(screen.x, screen.y, 9, 0, Math.PI * 2);
+  ctx.fillStyle = "#fff";
+  ctx.fill();
+  ctx.stroke();
+  paintText(ctx, "转", screen.x, screen.y - 18, 0, BRICK, 12);
 }
 
 function wallIsSelected(selection: Selection, id: string): boolean {

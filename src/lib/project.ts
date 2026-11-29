@@ -20,7 +20,7 @@ export function uid(prefix: string): string {
 }
 
 export function emptyFloor(level: FloorId): FloorPlan {
-  return { level, storyHeight: 3000, walls: [], openings: [], labels: [], dimensions: [] };
+  return { level, storyHeight: 3000, walls: [], openings: [], labels: [], dimensions: [], fixtures: [] };
 }
 
 export function createEmptyProject(): Project {
@@ -308,6 +308,7 @@ export function copyFloor(project: Project, from: FloorId, to: FloorId): Project
     a: { ...dimension.a },
     b: { ...dimension.b },
   }));
+  const fixtures = source.fixtures.map((fixture) => ({ ...fixture, id: uid(fixture.kind) }));
   return replaceFloor(project, {
     level: to,
     storyHeight: source.storyHeight,
@@ -315,6 +316,7 @@ export function copyFloor(project: Project, from: FloorId, to: FloorId): Project
     openings,
     labels,
     dimensions,
+    fixtures,
   });
 }
 
