@@ -1,5 +1,5 @@
 import { createEmptyProject } from "@/lib/project";
-import { LIMITS, type FloorId, type FloorPlan, type Opening, type Project, type Wall } from "@/lib/types";
+import { LIMITS, type Dimension, type FloorId, type FloorPlan, type Opening, type Project, type Wall } from "@/lib/types";
 
 const KEY = "cunju-caotu-v1";
 
@@ -103,13 +103,31 @@ function parseFloor(data: unknown, level: FloorId): FloorPlan | null {
         return [{ id: String(label.id || `room-${x}-${y}`), x: Math.round(x), y: Math.round(y), name }];
       })
     : [];
+  const dimensions: Dimension[] = [];
+  if (Array.isArray(record.dimensions)) {
+    for (const item of record.dimensions) {
+      const dimension = parseDimension(item);
+      if (dimension) dimensions.push(dimension);
+    }
+  }
   return {
     level,
     storyHeight: num(record.storyHeight, 3000, LIMITS.minStory, LIMITS.maxStory),
     walls,
     openings,
     labels,
+    dimensions,
   };
+}
+
+function parseDimension(data: unknown): Dimension | null {
+  if (!data || typeof data !== "object") return null;
+  const dimension = data as Partial<Dimension>;
+  if (!dimension.id || !pointOk(dimension.a) || !pointOk(dimension.b)) return null;
+  const a = { x: Math.round(dimension.a.x), y: Math.round(dimension.a.y) };
+  const b = { x: Math.round(dimension.b.x), y: Math.round(dimension.b.y) };
+  if (Math.hypot(b.x - a.x, b.y - a.y) < 40) return null;
+  return { id: String(dimension.id), a, b };
 }
 
 function parseWall(data: unknown): Wall | null {

@@ -442,6 +442,86 @@ export function snapPlanPoint(
   };
 }
 
+/** Corners plus anywhere two walls meet, so a dimension can land on a T or a crossing. */
+export function measureTargets(walls: { a: Point; b: Point }[]): Point[] {
+  const points: Point[] = [];
+  for (const wall of walls) points.push(wall.a, wall.b);
+  for (let i = 0; i < walls.length; i += 1) {
+    for (let j = i + 1; j < walls.length; j += 1) {
+      const crossing = segmentCross(walls[i].a, walls[i].b, walls[j].a, walls[j].b);
+      if (crossing) points.push(crossing);
+      for (const end of [walls[j].a, walls[j].b]) {
+        const projected = projectPoint(end, walls[i].a, walls[i].b);
+        if (projected.dist <= 120 && projected.t > 0.02 && projected.t < 0.98) points.push(projected.point);
+      }
+      for (const end of [walls[i].a, walls[i].b]) {
+        const projected = projectPoint(end, walls[j].a, walls[j].b);
+        if (projected.dist <= 120 && projected.t > 0.02 && projected.t < 0.98) points.push(projected.point);
+      }
+    }
+  }
+  const unique: Point[] = [];
+  for (const point of points) {
+    if (unique.some((item) => dist(item, point) <= 20)) continue;
+    unique.push(roundPoint(point));
+  }
+  return unique;
+}
+
+/** Snap a dimension pick: corners and junctions first, then a point on a wall, then the grid. */
+export function snapDimensionPoint(
+  raw: Point,
+  walls: { a: Point; b: Point }[],
+  grid: number,
+  scale: number,
+  skip: Point | null = null,
+): { point: Point; kind: SnapKind } {
+  let best: Point | null = null;
+  let bestD = endpointTolerance(scale);
+  for (const target of measureTargets(walls)) {
+    if (skip && dist(target, skip) <= 40) continue;
+    const d = dist(raw, target);
+    if (d < bestD) {
+      bestD = d;
+      best = target;
+    }
+  }
+  if (best) return { point: { x: best.x, y: best.y }, kind: "endpoint" };
+
+  let onWall: { point: Point } | null = null;
+  let wallD = Math.max(180, Math.min(900, 22 / Math.max(scale, 0.0001)));
+  for (const wall of walls) {
+    const projected = projectPoint(raw, wall.a, wall.b);
+    if (projected.t <= 0 || projected.t >= 1 || projected.dist >= wallD) continue;
+    const length = dist(wall.a, wall.b);
+    const along = snapValue(projected.t * length, grid);
+    const t = length < 1 ? 0 : Math.min(1, Math.max(0, along / length));
+    wallD = projected.dist;
+    onWall = { point: roundPoint(lerp(wall.a, wall.b, t)) };
+  }
+  if (onWall) {
+    const corner = walls.some((wall) => dist(wall.a, onWall!.point) <= 1 || dist(wall.b, onWall!.point) <= 1);
+    return { point: onWall.point, kind: corner ? "endpoint" : "wall" };
+  }
+
+  return {
+    point: { x: snapValue(raw.x, grid), y: snapValue(raw.y, grid) },
+    kind: "grid",
+  };
+}
+
+/** The line a dimension is drawn on, offset beside the measured points. */
+export function dimensionDisplay(a: Point, b: Point, scale: number): { a: Point; b: Point } {
+  const length = dist(a, b) || 1;
+  const nx = -(b.y - a.y) / length;
+  const ny = (b.x - a.x) / length;
+  const pad = 28 / Math.max(scale, 0.0001);
+  return {
+    a: { x: a.x + nx * pad, y: a.y + ny * pad },
+    b: { x: b.x + nx * pad, y: b.y + ny * pad },
+  };
+}
+
 /** Shift that slides a wall sideways onto a clean grid gap from the nearest parallel wall. */
 export function snapWallShift(wall: GuideWall, others: GuideWall[], delta: Point, grid: number): Point {
   const length = dist(wall.a, wall.b);

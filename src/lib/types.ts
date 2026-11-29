@@ -33,12 +33,19 @@ export type RoomLabel = {
   name: string;
 };
 
+export type Dimension = {
+  id: string;
+  a: Point;
+  b: Point;
+};
+
 export type FloorPlan = {
   level: FloorId;
   storyHeight: number;
   walls: Wall[];
   openings: Opening[];
   labels: RoomLabel[];
+  dimensions: Dimension[];
 };
 
 export type Project = {
@@ -46,7 +53,7 @@ export type Project = {
   floors: [FloorPlan, FloorPlan];
 };
 
-export type Tool = "wall" | "door" | "window" | "select" | "multi";
+export type Tool = "wall" | "door" | "window" | "select" | "multi" | "dimension";
 
 export type Mode = "2d" | "3d";
 
@@ -54,6 +61,8 @@ export type Selection =
   | { type: "wall"; ids: string[] }
   | { type: "opening"; id: string }
   | { type: "room"; key: string }
+  | { type: "dimension"; ids: string[] }
+  | { type: "group"; walls: string[]; dimensions: string[] }
   | null;
 
 export type RoomFace = {

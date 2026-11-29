@@ -41,9 +41,37 @@ export function Inspector() {
           <li>1. 点「画墙」，按住拖出一道墙。用「移动」拖两端的圆点，可以拉长或缩短。</li>
           <li>2. 围成闭合的一圈，就会出现房间。点房间可以起名。</li>
           <li>3. 点「门」或「窗」，先填毫米尺寸，再点在墙上。</li>
-          <li>4. 点「多选」可以点几面墙，或框选，然后一次删除。</li>
+          <li>4. 点「添加尺寸」，再点两个位置，标出它们之间的距离。点「多选」可以一次删掉几面墙或几条尺寸。</li>
           <li>5. 左侧「看3D」看整栋。画完一层，可以切到二层继续。</li>
         </ol>
+      </section>
+    );
+  }
+
+  if (selection.type === "dimension" || selection.type === "group") {
+    const dimIds = selection.type === "dimension" ? selection.ids : selection.dimensions;
+    const wallCount = selection.type === "group" ? selection.walls.length : 0;
+    const dims = floor.dimensions.filter((item) => dimIds.includes(item.id));
+    const length = dims.reduce((sum, item) => sum + Math.hypot(item.b.x - item.a.x, item.b.y - item.a.y), 0);
+    const title = selection.type === "group"
+      ? `已选 ${wallCount} 面墙、${dims.length} 条尺寸`
+      : dims.length > 1
+        ? `已选 ${dims.length} 条尺寸`
+        : `尺寸 · ${formatMeters(length)}`;
+    return (
+      <section className="space-y-3 p-3">
+        <div>
+          <h2 className="text-base font-bold">{title}</h2>
+          <p className="text-xs text-muted-foreground">这条尺寸记在你点的两个点上。点「删除」可以去掉。多选时可以框选几条一起删。</p>
+        </div>
+        <div className="flex gap-2">
+          <Button type="button" variant="destructive" className="h-11 flex-1 font-bold" onClick={editor.deleteSelection}>
+            删除
+          </Button>
+          <Button type="button" variant="outline" className="h-11 flex-1 bg-white font-bold" onClick={() => editor.select(null)}>
+            取消选择
+          </Button>
+        </div>
       </section>
     );
   }

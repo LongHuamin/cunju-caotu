@@ -24,6 +24,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   const [boot] = useState(() => loadPersisted() ?? emptySettings());
   const [history, setHistory] = useState<History>({ project: boot.project, past: [], future: [] });
   const [tool, setToolState] = useState<Tool>(floorOf(boot.project).walls.length ? "select" : "wall");
+  const [toolEpoch, setToolEpoch] = useState(0);
   const [mode, setMode] = useState<Mode>("2d");
   const [selection, setSelection] = useState<Selection>(null);
   const [grid, setGrid] = useState(boot.grid);
@@ -152,6 +153,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
 
   const setTool = useCallback((next: Tool) => {
     setToolState(next);
+    setToolEpoch((epoch) => epoch + 1);
     if (next !== "select" && next !== "multi") setSelection(null);
   }, []);
 
@@ -172,6 +174,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     canUndo: history.past.length > 0,
     canRedo: history.future.length > 0,
     fitToken,
+    toolEpoch,
     confirm,
     viewFloors,
     viewApi,
@@ -206,11 +209,34 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     },
     deleteSelection: () => {
       if (!selection) {
-        showToast("先点一下要删除的墙、门或窗。");
+        showToast("先点一下要删除的墙、门、窗或尺寸。");
         return;
       }
       if (selection.type === "room") {
         showToast("房间是墙围出来的。删掉一面墙，房间就会消失。");
+        return;
+      }
+      if (selection.type === "dimension") {
+        const ids = new Set(selection.ids);
+        const count = ids.size;
+        updateActive(
+          (floor) => ({ ...floor, dimensions: floor.dimensions.filter((item) => !ids.has(item.id)) }),
+          { selection: null, toast: count > 1 ? `已删除 ${count} 条尺寸。` : "已删除这条尺寸。" },
+        );
+        return;
+      }
+      if (selection.type === "group") {
+        const walls = new Set(selection.walls);
+        const dims = new Set(selection.dimensions);
+        updateActive(
+          (floor) => ({
+            ...floor,
+            walls: floor.walls.filter((wall) => !walls.has(wall.id)),
+            openings: floor.openings.filter((opening) => !walls.has(opening.wallId)),
+            dimensions: floor.dimensions.filter((item) => !dims.has(item.id)),
+          }),
+          { selection: null, toast: "已删除选中的墙和尺寸。" },
+        );
         return;
       }
       if (selection.type === "wall") {
@@ -422,6 +448,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     doorSize,
     windowSize,
     fitToken,
+    toolEpoch,
     grid,
     history.future.length,
     history.past.length,
@@ -454,5 +481,17 @@ function validSelection(current: Project, selection: Selection): Selection {
     return ids.length > 0 ? { type: "wall", ids } : null;
   }
   if (selection.type === "opening") return floor.openings.some((opening) => opening.id === selection.id) ? selection : null;
+  if (selection.type === "dimension") {
+    const ids = selection.ids.filter((id) => floor.dimensions.some((item) => item.id === id));
+    return ids.length > 0 ? { type: "dimension", ids } : null;
+  }
+  if (selection.type === "group") {
+    const walls = selection.walls.filter((id) => floor.walls.some((wall) => wall.id === id));
+    const dimensions = selection.dimensions.filter((id) => floor.dimensions.some((item) => item.id === id));
+    if (walls.length > 0 && dimensions.length > 0) return { type: "group", walls, dimensions };
+    if (walls.length > 0) return { type: "wall", ids: walls };
+    if (dimensions.length > 0) return { type: "dimension", ids: dimensions };
+    return null;
+  }
   return findRooms(floor.walls).some((room) => room.key === selection.key) ? selection : null;
 }

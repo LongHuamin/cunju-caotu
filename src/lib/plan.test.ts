@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createExampleProject } from "@/lib/example";
-import { formatMeters, insetPolygon, parallelOffsets, signedArea, snapAxisToParallel, snapPlanPoint, snapPointer, snapWallShift, wallSpans } from "@/lib/geometry";
+import { formatMeters, insetPolygon, parallelOffsets, signedArea, snapAxisToParallel, snapDimensionPoint, snapPlanPoint, snapPointer, snapWallShift, wallSpans } from "@/lib/geometry";
+import { parseProjectFile } from "@/lib/storage";
 import { changeWallLength, moveVertex, translateWall, wallLength } from "@/lib/project";
 import { findRooms } from "@/lib/rooms";
 import type { Wall } from "@/lib/types";
@@ -230,6 +231,56 @@ describe("edits keep a rectangular house square", () => {
     expect(byId.e.a).toEqual({ x: 4000, y: 500 });
     expect(byId.w.b).toEqual({ x: 0, y: 500 });
     expect(Math.abs(signedArea(findRooms(next!)[0].polygon))).toBeCloseTo(4000 * 2500, -2);
+  });
+});
+
+describe("manual dimensions", () => {
+  it("snaps a dimension point to a corner and to a T-junction", () => {
+    const walls = [
+      { a: { x: 0, y: 0 }, b: { x: 8000, y: 0 } },
+      { a: { x: 3500, y: 0 }, b: { x: 3500, y: 2200 } },
+    ];
+    const corner = snapDimensionPoint({ x: 70, y: 40 }, walls, 100, 0.05);
+    expect(corner.kind).toBe("endpoint");
+    expect(corner.point).toEqual({ x: 0, y: 0 });
+    const junction = snapDimensionPoint({ x: 3480, y: 30 }, walls, 100, 0.05);
+    expect(junction.kind).toBe("endpoint");
+    expect(junction.point).toEqual({ x: 3500, y: 0 });
+  });
+
+  it("snaps a dimension point onto a wall at a tenth of a meter", () => {
+    const walls = [{ a: { x: 0, y: 0 }, b: { x: 8000, y: 0 } }];
+    const snapped = snapDimensionPoint({ x: 4120, y: 180 }, walls, 100, 0.05);
+    expect(snapped.kind).toBe("wall");
+    expect(snapped.point).toEqual({ x: 4100, y: 0 });
+    expect(formatMeters(snapped.point.x)).toBe("4.10m");
+  });
+
+  it("snaps a dimension point to where two walls cross", () => {
+    const walls = [
+      { a: { x: 0, y: 0 }, b: { x: 4000, y: 4000 } },
+      { a: { x: 0, y: 4000 }, b: { x: 4000, y: 0 } },
+    ];
+    const snapped = snapDimensionPoint({ x: 2100, y: 1900 }, walls, 100, 0.05);
+    expect(snapped.kind).toBe("endpoint");
+    expect(snapped.point.x).toBe(2000);
+    expect(snapped.point.y).toBe(2000);
+  });
+
+  it("keeps manual dimensions in a saved plan and still opens an older plan", () => {
+    const project = createExampleProject();
+    project.floors[0].dimensions = [{ id: "d1", a: { x: 0, y: 0 }, b: { x: 3500, y: 0 } }];
+    const loaded = parseProjectFile(JSON.stringify({ app: "cunju-caotu", version: 1, project }));
+    expect(loaded.floors[0].dimensions).toEqual([{ id: "d1", a: { x: 0, y: 0 }, b: { x: 3500, y: 0 } }]);
+    expect(formatMeters(3500)).toBe("3.50m");
+    const legacy = JSON.parse(JSON.stringify({ app: "cunju-caotu", version: 1, project })) as {
+      project: { floors: { dimensions?: unknown }[] };
+    };
+    delete legacy.project.floors[0].dimensions;
+    delete legacy.project.floors[1].dimensions;
+    const old = parseProjectFile(JSON.stringify(legacy));
+    expect(old.floors[0].dimensions).toEqual([]);
+    expect(old.floors[0].walls.length).toBeGreaterThan(0);
   });
 });
 

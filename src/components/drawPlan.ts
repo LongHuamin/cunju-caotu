@@ -1,4 +1,4 @@
-import { colorForKey, formatArea, formatMeters, parallelOffsets, wallSpans, type OffsetDim } from "@/lib/geometry";
+import { colorForKey, dimensionDisplay, formatArea, formatMeters, parallelOffsets, wallSpans, type OffsetDim } from "@/lib/geometry";
 import { roomDisplayName } from "@/lib/project";
 import { ROOM_COLORS, type FloorPlan, type Opening, type Point, type Selection, type Wall } from "@/lib/types";
 import type { SnapKind } from "@/lib/geometry";
@@ -17,9 +17,11 @@ export type PlanDrawInput = {
   rooms: RoomFace[];
   selection: Selection;
   draft: { a: Point; b: Point; kind: SnapKind } | null;
+  measure: { a: Point; b: Point; kind: SnapKind } | null;
   box: { a: Point; b: Point } | null;
   hover: Point | null;
   cursor: { point: Point; kind: SnapKind } | null;
+  snapMark: boolean;
   grid: number;
   view: View;
 };
@@ -73,7 +75,11 @@ export function drawPlan(canvas: HTMLCanvasElement, input: PlanDrawInput) {
       drawWallLabel(ctx, { ...wall, a: span.a, b: span.b }, view, side, force, INK);
     }
   }
+  for (const dimension of input.floor.dimensions) {
+    drawDimension(ctx, dimension.a, dimension.b, view, dimensionIsSelected(input.selection, dimension.id), false);
+  }
   if (input.draft) drawDraft(ctx, input.draft, view);
+  if (input.measure) drawDimension(ctx, input.measure.a, input.measure.b, view, false, true);
   if (input.draft && Math.hypot(input.draft.b.x - input.draft.a.x, input.draft.b.y - input.draft.a.y) >= 200) {
     const side = labelSide({ a: input.draft.a, b: input.draft.b, thickness: 240 }, view, input.rooms);
     for (const span of wallSpans(input.draft, input.floor.walls)) {
@@ -102,13 +108,84 @@ export function drawPlan(canvas: HTMLCanvasElement, input: PlanDrawInput) {
   if (focus) {
     drawOffsets(ctx, parallelOffsets({ id: "id" in focus ? focus.id : undefined, a: focus.a, b: focus.b }, input.floor.walls), view);
   }
-  if (input.cursor && draftLength < 150) drawCursorPreview(ctx, input.cursor, input.floor.walls, view);
+  if (input.cursor && draftLength < 150) {
+    if (input.snapMark) drawSnapMark(ctx, input.cursor, view);
+    else drawCursorPreview(ctx, input.cursor, input.floor.walls, view);
+  }
   if (input.box) drawBox(ctx, input.box, view);
   drawScaleBar(ctx, height, view.scale);
 }
 
 function wallIsSelected(selection: Selection, id: string): boolean {
   return selection?.type === "wall" && selection.ids.includes(id);
+}
+
+function dimensionIsSelected(selection: Selection, id: string): boolean {
+  if (selection?.type === "dimension") return selection.ids.includes(id);
+  if (selection?.type === "group") return selection.dimensions.includes(id);
+  return false;
+}
+
+function drawDimension(
+  ctx: CanvasRenderingContext2D,
+  a: Point,
+  b: Point,
+  view: View,
+  selected: boolean,
+  preview: boolean,
+) {
+  const length = Math.hypot(b.x - a.x, b.y - a.y);
+  if (length < 40) {
+    const start = { x: a.x * view.scale + view.x, y: a.y * view.scale + view.y };
+    drawSnapMark(ctx, { point: a, kind: "endpoint" }, view);
+    drawHandle(ctx, start);
+    return;
+  }
+  const shown = dimensionDisplay(a, b, view.scale);
+  const sa = { x: a.x * view.scale + view.x, y: a.y * view.scale + view.y };
+  const sb = { x: b.x * view.scale + view.x, y: b.y * view.scale + view.y };
+  const da = { x: shown.a.x * view.scale + view.x, y: shown.a.y * view.scale + view.y };
+  const db = { x: shown.b.x * view.scale + view.x, y: shown.b.y * view.scale + view.y };
+  const dx = db.x - da.x;
+  const dy = db.y - da.y;
+  const span = Math.hypot(dx, dy) || 1;
+  const ux = dx / span;
+  const uy = dy / span;
+  const px = -uy;
+  const py = ux;
+  const color = selected ? BRICK : "#1d6a78";
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = selected ? 2.25 : 1.5;
+  if (preview) ctx.setLineDash([5, 4]);
+  ctx.beginPath();
+  ctx.moveTo(sa.x, sa.y);
+  ctx.lineTo(da.x, da.y);
+  ctx.moveTo(sb.x, sb.y);
+  ctx.lineTo(db.x, db.y);
+  ctx.moveTo(da.x - ux * 7, da.y - uy * 7);
+  ctx.lineTo(db.x + ux * 7, db.y + uy * 7);
+  ctx.moveTo(da.x - px * 6, da.y - py * 6);
+  ctx.lineTo(da.x + px * 6, da.y + py * 6);
+  ctx.moveTo(db.x - px * 6, db.y - py * 6);
+  ctx.lineTo(db.x + px * 6, db.y + py * 6);
+  ctx.stroke();
+  ctx.restore();
+  paintText(ctx, formatMeters(length), (da.x + db.x) / 2 + px * 12, (da.y + db.y) / 2 + py * 12, Math.atan2(dy, dx), color, selected || preview ? 15 : 14);
+}
+
+function drawSnapMark(ctx: CanvasRenderingContext2D, cursor: { point: Point; kind: SnapKind }, view: View) {
+  const screen = { x: cursor.point.x * view.scale + view.x, y: cursor.point.y * view.scale + view.y };
+  if (cursor.kind === "endpoint") {
+    drawEndpointMark(ctx, screen.x, screen.y);
+    return;
+  }
+  ctx.beginPath();
+  ctx.arc(screen.x, screen.y, cursor.kind === "wall" ? 11 : 5, 0, Math.PI * 2);
+  ctx.strokeStyle = "#1d6a78";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  if (cursor.kind === "wall") paintText(ctx, "墙上", screen.x, screen.y - 22, 0, "#1d6a78", 13);
 }
 
 function drawGrid(

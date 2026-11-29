@@ -35,6 +35,7 @@ export type EditorContextValue = {
   canUndo: boolean;
   canRedo: boolean;
   fitToken: number;
+  toolEpoch: number;
   confirm: ConfirmState | null;
   viewFloors: "all" | "current";
   viewApi: MutableRefObject<HouseViewApi | null>;
