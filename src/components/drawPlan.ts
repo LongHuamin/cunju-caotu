@@ -19,6 +19,7 @@ export type PlanDrawInput = {
   draft: { a: Point; b: Point; kind: SnapKind } | null;
   box: { a: Point; b: Point } | null;
   hover: Point | null;
+  cursor: { point: Point; kind: SnapKind } | null;
   grid: number;
   view: View;
 };
@@ -72,11 +73,21 @@ export function drawPlan(canvas: HTMLCanvasElement, input: PlanDrawInput) {
       drawHandle(ctx, toScreen(wall.b));
     }
   }
-  if (input.hover) drawHandle(ctx, toScreen(input.hover));
-  const focus = input.draft ?? (singleId ? input.floor.walls.find((item) => item.id === singleId) : null);
+  if (input.hover) {
+    const screen = toScreen(input.hover);
+    drawHandle(ctx, screen);
+    drawEndpointMark(ctx, screen.x, screen.y);
+  }
+  const draftLength = input.draft ? Math.hypot(input.draft.b.x - input.draft.a.x, input.draft.b.y - input.draft.a.y) : 0;
+  const focus = draftLength >= 150
+    ? input.draft
+    : singleId
+      ? input.floor.walls.find((item) => item.id === singleId) ?? null
+      : null;
   if (focus) {
     drawOffsets(ctx, parallelOffsets({ id: "id" in focus ? focus.id : undefined, a: focus.a, b: focus.b }, input.floor.walls), view);
   }
+  if (input.cursor && draftLength < 150) drawCursorPreview(ctx, input.cursor, input.floor.walls, view);
   if (input.box) drawBox(ctx, input.box, view);
   drawScaleBar(ctx, height, view.scale);
 }
@@ -328,18 +339,7 @@ function drawDraft(
   ctx.stroke();
   drawHandle(ctx, a);
   if (draft.kind === "endpoint") {
-    ctx.beginPath();
-    ctx.arc(b.x, b.y, 18, 0, Math.PI * 2);
-    ctx.strokeStyle = BRICK;
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(b.x - 11, b.y);
-    ctx.lineTo(b.x + 11, b.y);
-    ctx.moveTo(b.x, b.y - 11);
-    ctx.lineTo(b.x, b.y + 11);
-    ctx.stroke();
-    paintText(ctx, "端点", b.x, b.y - 28, 0, BRICK, 13);
+    drawEndpointMark(ctx, b.x, b.y);
   } else if (draft.kind === "wall") {
     ctx.beginPath();
     ctx.arc(b.x, b.y, 14, 0, Math.PI * 2);
@@ -351,6 +351,48 @@ function drawDraft(
   if (length >= 40) {
     paintText(ctx, length < 200 ? "太短" : formatMeters(length), (a.x + b.x) / 2, (a.y + b.y) / 2 - 18, 0, BRICK, 16);
   }
+}
+
+function drawCursorPreview(
+  ctx: CanvasRenderingContext2D,
+  cursor: { point: Point; kind: SnapKind },
+  walls: Wall[],
+  view: View,
+) {
+  const screen = { x: cursor.point.x * view.scale + view.x, y: cursor.point.y * view.scale + view.y };
+  if (cursor.kind === "endpoint") drawEndpointMark(ctx, screen.x, screen.y);
+  else {
+    ctx.beginPath();
+    ctx.arc(screen.x, screen.y, 5, 0, Math.PI * 2);
+    ctx.fillStyle = "#1d6a78";
+    ctx.fill();
+  }
+  const reach = 700;
+  const vertical = {
+    a: { x: cursor.point.x, y: cursor.point.y - reach },
+    b: { x: cursor.point.x, y: cursor.point.y + reach },
+  };
+  const horizontal = {
+    a: { x: cursor.point.x - reach, y: cursor.point.y },
+    b: { x: cursor.point.x + reach, y: cursor.point.y },
+  };
+  drawOffsets(ctx, parallelOffsets(vertical, walls), view);
+  drawOffsets(ctx, parallelOffsets(horizontal, walls), view);
+}
+
+function drawEndpointMark(ctx: CanvasRenderingContext2D, x: number, y: number) {
+  ctx.beginPath();
+  ctx.arc(x, y, 18, 0, Math.PI * 2);
+  ctx.strokeStyle = BRICK;
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x - 12, y);
+  ctx.lineTo(x + 12, y);
+  ctx.moveTo(x, y - 12);
+  ctx.lineTo(x, y + 12);
+  ctx.stroke();
+  paintText(ctx, "端点", x, y - 28, 0, BRICK, 14);
 }
 
 function drawOffsets(ctx: CanvasRenderingContext2D, dims: OffsetDim[], view: View) {

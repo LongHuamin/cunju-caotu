@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createExampleProject } from "@/lib/example";
-import { formatMeters, insetPolygon, parallelOffsets, signedArea, snapPointer } from "@/lib/geometry";
+import { formatMeters, insetPolygon, parallelOffsets, signedArea, snapAxisToParallel, snapPlanPoint, snapPointer, snapWallShift } from "@/lib/geometry";
 import { changeWallLength, moveVertex, translateWall, wallLength } from "@/lib/project";
 import { findRooms } from "@/lib/rooms";
 import type { Wall } from "@/lib/types";
@@ -18,6 +18,26 @@ describe("format and snap", () => {
   it("shows meters with two decimals", () => {
     expect(formatMeters(3600)).toBe("3.60m");
     expect(formatMeters(240)).toBe("0.24m");
+  });
+
+  it("snaps a gap to the nearest tenth of a meter from the existing wall, not the page grid", () => {
+    const walls = [{ id: "left", a: { x: 90, y: 0 }, b: { x: 90, y: 8000 } }];
+    expect(snapAxisToParallel({ x: 3600, y: 2000 }, walls, 100, "x")).toBe(3590);
+    const shifted = snapWallShift(
+      { id: "inner", a: { x: 3500, y: 0 }, b: { x: 3500, y: 2400 } },
+      [...walls, { id: "inner", a: { x: 3500, y: 0 }, b: { x: 3500, y: 2400 } }],
+      { x: 100, y: 40 },
+      100,
+    );
+    expect(shifted.x).toBe(90);
+    expect(shifted.y).toBe(0);
+  });
+
+  it("snaps the cursor onto a corner before a wall is started", () => {
+    const walls = [{ a: { x: 0, y: 0 }, b: { x: 8000, y: 0 } }];
+    const snapped = snapPlanPoint({ x: 80, y: 60 }, walls, 100, 0.05);
+    expect(snapped.kind).toBe("endpoint");
+    expect(snapped.point).toEqual({ x: 0, y: 0 });
   });
 
   it("keeps a freehand wall diagonal instead of forcing a right angle", () => {

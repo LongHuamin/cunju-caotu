@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { drawPlan, type View } from "@/components/drawPlan";
-import { boundsOfWalls, snapPointer, snapValue, type SnapKind } from "@/lib/geometry";
+import { boundsOfWalls, snapPlanPoint, snapPointer, snapValue, snapWallShift, type SnapKind } from "@/lib/geometry";
 import { hitTest, wallsInRect } from "@/lib/hit";
 import { addWall, clampOpening, floorOf, moveVertex, overlaps, placeOpening, translateWall, withWalls } from "@/lib/project";
 import { findRooms } from "@/lib/rooms";
@@ -28,6 +28,7 @@ export function PlanCanvas() {
   const draftRef = useRef<{ a: Point; b: Point; kind: SnapKind } | null>(null);
   const boxRef = useRef<{ a: Point; b: Point } | null>(null);
   const hoverRef = useRef<Point | null>(null);
+  const cursorRef = useRef<{ point: Point; kind: SnapKind } | null>(null);
   const snapKindRef = useRef<SnapKind | null>(null);
   const shiftRef = useRef(false);
   const lastWorldRef = useRef<Point | null>(null);
@@ -51,6 +52,7 @@ export function PlanCanvas() {
       draft: draftRef.current,
       box: boxRef.current,
       hover: hoverRef.current,
+      cursor: cursorRef.current,
       grid: current.grid,
       view: viewRef.current,
     });
@@ -95,24 +97,22 @@ export function PlanCanvas() {
     const current = editorRef.current;
     const floor = floorOf(current.project);
     if (drag.kind === "draw") {
-      const snapped = snapPointer(
-        world,
-        current.grid,
-        viewRef.current.scale,
-        guidesOf(floor),
-        axisLock(false) ? drag.start : null,
-      );
+      const snapped = axisLock(false)
+        ? snapPointer(world, current.grid, viewRef.current.scale, guidesOf(floor), drag.start)
+        : snapPlanPoint(world, floor.walls, current.grid, viewRef.current.scale, drag.start);
       draftRef.current = { a: drag.start, b: snapped.point, kind: snapped.kind };
       redraw();
     } else if (drag.kind === "vertex") {
-      const snapped = snapPointer(
-        world,
-        current.grid,
-        viewRef.current.scale,
-        drag.snapshot.walls.map((wall) => ({ a: wall.a, b: wall.b })),
-        axisLock(false) ? drag.from : null,
-        drag.from,
-      );
+      const snapped = axisLock(false)
+        ? snapPointer(
+            world,
+            current.grid,
+            viewRef.current.scale,
+            drag.snapshot.walls.map((wall) => ({ a: wall.a, b: wall.b })),
+            drag.from,
+            drag.from,
+          )
+        : snapPlanPoint(world, drag.snapshot.walls, current.grid, viewRef.current.scale, drag.from);
       previewRef.current = withWalls(drag.snapshot, moveVertex(drag.snapshot.walls, drag.from, snapped.point));
       redraw();
     }
@@ -207,7 +207,9 @@ export function PlanCanvas() {
     const floor = floorOf(current.project);
     const world = worldFromEvent(event);
     if (current.tool === "wall") {
-      const snapped = snapPointer(world, current.grid, viewRef.current.scale, guidesOf(floor), null);
+      shiftRef.current = event.shiftKey;
+      const snapped = snapPlanPoint(world, floor.walls, current.grid, viewRef.current.scale);
+      cursorRef.current = snapped;
       draftRef.current = { a: snapped.point, b: snapped.point, kind: snapped.kind };
       dragRef.current = { kind: "draw", pointerId: event.pointerId, start: snapped.point };
       redraw();
@@ -228,15 +230,28 @@ export function PlanCanvas() {
 
   const updateHover = (event: React.PointerEvent<HTMLCanvasElement>) => {
     const current = editorRef.current;
-    if (current.tool !== "select" || current.mode !== "2d") {
+    if (current.mode !== "2d") return;
+    const floor = floorOf(current.project);
+    const world = worldFromEvent(event);
+    if (current.tool === "wall") {
+      const snapped = snapPlanPoint(world, floor.walls, current.grid, viewRef.current.scale);
+      const prev = cursorRef.current;
+      cursorRef.current = snapped;
+      if (!prev || prev.kind !== snapped.kind || prev.point.x !== snapped.point.x || prev.point.y !== snapped.point.y) redraw();
+      return;
+    }
+    if (cursorRef.current) {
+      cursorRef.current = null;
+      redraw();
+    }
+    if (current.tool !== "select") {
       if (hoverRef.current) {
         hoverRef.current = null;
         redraw();
       }
       return;
     }
-    const floor = floorOf(current.project);
-    const hit = hitTest(worldFromEvent(event), floor, findRooms(floor.walls), viewRef.current.scale, { vertices: true });
+    const hit = hitTest(world, floor, findRooms(floor.walls), viewRef.current.scale, { vertices: true });
     const next = hit?.type === "vertex" ? hit.point : null;
     const prev = hoverRef.current;
     if ((prev && next && prev.x === next.x && prev.y === next.y) || (!prev && !next)) return;
@@ -272,13 +287,10 @@ export function PlanCanvas() {
     if (drag.kind === "draw") {
       lastWorldRef.current = world;
       shiftRef.current = event.shiftKey;
-      const snapped = snapPointer(
-        world,
-        current.grid,
-        viewRef.current.scale,
-        guidesOf(floor),
-        axisLock(event.shiftKey) ? drag.start : null,
-      );
+      const locked = axisLock(event.shiftKey);
+      const snapped = locked
+        ? snapPointer(world, current.grid, viewRef.current.scale, guidesOf(floor), drag.start)
+        : snapPlanPoint(world, floor.walls, current.grid, viewRef.current.scale, drag.start);
       if (snapped.kind === "endpoint" && snapKindRef.current !== "endpoint") navigator.vibrate?.(10);
       snapKindRef.current = snapped.kind;
       draftRef.current = { a: drag.start, b: snapped.point, kind: snapped.kind };
@@ -320,12 +332,9 @@ export function PlanCanvas() {
     if (drag.kind === "wall") {
       const wall = drag.snapshot.walls.find((item) => item.id === drag.wallId);
       if (!wall) return;
-      const length = Math.hypot(wall.b.x - wall.a.x, wall.b.y - wall.a.y);
-      const dir = { x: (wall.b.x - wall.a.x) / length, y: (wall.b.y - wall.a.y) / length };
-      const normal = { x: -dir.y, y: dir.x };
       const delta = { x: world.x - drag.origin.x, y: world.y - drag.origin.y };
-      const amount = snapValue(delta.x * normal.x + delta.y * normal.y, current.grid);
-      const moved = translateWall(drag.snapshot.walls, drag.wallId, { x: normal.x * amount, y: normal.y * amount });
+      const shift = snapWallShift(wall, drag.snapshot.walls, delta, current.grid);
+      const moved = translateWall(drag.snapshot.walls, drag.wallId, shift);
       previewRef.current = moved ? withWalls(drag.snapshot, moved) : drag.snapshot;
       redraw();
       return;
@@ -334,14 +343,18 @@ export function PlanCanvas() {
     if (drag.kind === "vertex") {
       lastWorldRef.current = world;
       shiftRef.current = event.shiftKey;
-      const snapped = snapPointer(
-        world,
-        current.grid,
-        viewRef.current.scale,
-        drag.snapshot.walls.map((wall) => ({ a: wall.a, b: wall.b })),
-        axisLock(event.shiftKey) ? drag.from : null,
-        drag.from,
-      );
+      const locked = axisLock(event.shiftKey);
+      const snapped = locked
+        ? snapPointer(
+            world,
+            current.grid,
+            viewRef.current.scale,
+            drag.snapshot.walls.map((item) => ({ a: item.a, b: item.b })),
+            drag.from,
+            drag.from,
+          )
+        : snapPlanPoint(world, drag.snapshot.walls, current.grid, viewRef.current.scale, drag.from);
+      cursorRef.current = snapped.kind === "endpoint" ? snapped : null;
       const moved = moveVertex(drag.snapshot.walls, drag.from, snapped.point);
       previewRef.current = withWalls(drag.snapshot, moved);
       redraw();
@@ -515,6 +528,11 @@ export function PlanCanvas() {
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
+        onPointerLeave={() => {
+          cursorRef.current = null;
+          hoverRef.current = null;
+          redraw();
+        }}
         onContextMenu={(event) => event.preventDefault()}
       />
       <div className="pointer-events-none absolute inset-0">

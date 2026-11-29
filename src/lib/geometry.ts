@@ -146,9 +146,9 @@ export type SnapGuide = {
   b: Point;
 };
 
-/** Screen-sized grab radius so a finger can land on a corner. */
-function endpointTolerance(scale: number): number {
-  return Math.max(240, Math.min(800, 34 / Math.max(scale, 0.0001)));
+/** Screen-sized grab radius so a finger or mouse can land on a corner before clicking. */
+export function endpointTolerance(scale: number): number {
+  return Math.max(360, Math.min(1600, 52 / Math.max(scale, 0.0001)));
 }
 
 /** Snap a finger or cursor. Endpoint snap wins, then right angles and the grid. */
@@ -326,6 +326,104 @@ function lineIntersect(
   if (Math.abs(denom) < 1e-8) return null;
   const t = ((b.p.x - a.p.x) * b.d.y - (b.p.y - a.p.y) * b.d.x) / denom;
   return { x: a.p.x + a.d.x * t, y: a.p.y + a.d.y * t };
+}
+
+type GuideWall = { id?: string; a: Point; b: Point };
+
+/** Snap one coordinate so the gap to the nearest parallel wall is a whole grid step. */
+export function snapAxisToParallel(
+  point: Point,
+  walls: GuideWall[],
+  grid: number,
+  axis: "x" | "y",
+  skipId?: string,
+): number {
+  const vertical = axis === "x";
+  const value = vertical ? point.x : point.y;
+  let best: { origin: number; delta: number } | null = null;
+  for (const wall of walls) {
+    if (skipId && wall.id === skipId) continue;
+    const dx = Math.abs(wall.b.x - wall.a.x);
+    const dy = Math.abs(wall.b.y - wall.a.y);
+    if (dx < 1 && dy < 1) continue;
+    const wallVertical = dy >= dx;
+    if (wallVertical !== vertical) continue;
+    const origin = vertical ? (wall.a.x + wall.b.x) / 2 : (wall.a.y + wall.b.y) / 2;
+    const delta = value - origin;
+    if (!best || Math.abs(delta) < Math.abs(best.delta)) best = { origin, delta };
+  }
+  if (!best) return snapValue(value, grid);
+  const snapped = snapValue(best.delta, grid);
+  return Math.round(best.origin + snapped);
+}
+
+/** Where a new wall would start under the cursor: a corner if close, otherwise a  grid gap from existing walls. */
+export function snapPlanPoint(
+  raw: Point,
+  walls: GuideWall[],
+  grid: number,
+  scale: number,
+  skip: Point | null = null,
+): { point: Point; kind: SnapKind } {
+  let best: Point | null = null;
+  let bestD = endpointTolerance(scale);
+  for (const wall of walls) {
+    for (const corner of [wall.a, wall.b]) {
+      if (skip && dist(corner, skip) <= 40) continue;
+      const d = dist(raw, corner);
+      if (d < bestD) {
+        bestD = d;
+        best = corner;
+      }
+    }
+  }
+  if (best) return { point: { x: best.x, y: best.y }, kind: "endpoint" };
+  return {
+    point: {
+      x: snapAxisToParallel(raw, walls, grid, "x"),
+      y: snapAxisToParallel(raw, walls, grid, "y"),
+    },
+    kind: "grid",
+  };
+}
+
+/** Shift that slides a wall sideways onto a clean grid gap from the nearest parallel wall. */
+export function snapWallShift(wall: GuideWall, others: GuideWall[], delta: Point, grid: number): Point {
+  const length = dist(wall.a, wall.b);
+  if (length < 1) return { x: 0, y: 0 };
+  const dir = normalize(sub(wall.b, wall.a));
+  const normal = { x: -dir.y, y: dir.x };
+  const vertical = Math.abs(dir.y) >= Math.abs(dir.x);
+  const proposed = add(wall.a, { x: normal.x * dot(delta, normal), y: normal.y * dot(delta, normal) });
+  if (Math.abs(dir.x) < 0.12 || Math.abs(dir.y) < 0.12) {
+    const axis = vertical ? "x" : "y";
+    const snapped = snapAxisToParallel(proposed, others, grid, axis, wall.id);
+    const current = axis === "x" ? wall.a.x : wall.a.y;
+    const shift = snapped - current;
+    return axis === "x" ? { x: shift, y: 0 } : { x: 0, y: shift };
+  }
+  let bestSigned = 0;
+  let bestGap = Infinity;
+  let found = false;
+  for (const other of others) {
+    if (wall.id && other.id === wall.id) continue;
+    const otherDir = normalize(sub(other.b, other.a));
+    if (Math.abs(dot(dir, otherDir)) < 0.985) continue;
+    const signed = dot(sub(proposed, other.a), normal);
+    if (Math.abs(signed) < bestGap) {
+      bestGap = Math.abs(signed);
+      bestSigned = signed;
+      found = true;
+    }
+  }
+  if (!found) {
+    const amount = snapValue(dot(delta, normal), grid);
+    return { x: normal.x * amount, y: normal.y * amount };
+  }
+  const target = snapValue(bestSigned, grid);
+  const extra = target - bestSigned;
+  const along = dot(delta, normal);
+  return { x: normal.x * (along + extra), y: normal.y * (along + extra) };
 }
 
 export type OffsetDim = {
