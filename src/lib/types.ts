@@ -1,6 +1,7 @@
 export type Point = { x: number; y: number };
 
-export type FloorId = 1 | 2;
+/** 1-based story number. Saved plans may have as many floors as the user added. */
+export type FloorId = number;
 
 export type Wall = {
   id: string;
@@ -39,7 +40,7 @@ export type Dimension = {
   b: Point;
 };
 
-export type FixtureKind = "stair" | "wardrobe" | "sofa";
+export type FixtureKind = "stair" | "cabinet" | "sofa" | "table" | "stool" | "bed";
 
 export type Fixture = {
   id: string;
@@ -66,10 +67,10 @@ export type FloorPlan = {
 
 export type Project = {
   activeFloor: FloorId;
-  floors: [FloorPlan, FloorPlan];
+  floors: FloorPlan[];
 };
 
-export type Tool = "wall" | "door" | "window" | "stair" | "wardrobe" | "sofa" | "select" | "multi" | "dimension";
+export type Tool = "wall" | "door" | "window" | "stair" | "cabinet" | "sofa" | "table" | "stool" | "bed" | "select" | "multi" | "dimension";
 
 export type Mode = "2d" | "3d";
 
@@ -112,15 +113,23 @@ export const WINDOW_DEFAULT = { width: 1500, height: 1500, sill: 900 };
 
 export const FIXTURE_DEFAULTS: Record<FixtureKind, { width: number; depth: number; height: number }> = {
   stair: { width: 1100, depth: 3200, height: 3000 },
-  wardrobe: { width: 1800, depth: 600, height: 2400 },
+  cabinet: { width: 1800, depth: 600, height: 2400 },
   sofa: { width: 2100, depth: 900, height: 820 },
+  table: { width: 1400, depth: 800, height: 750 },
+  stool: { width: 400, depth: 400, height: 450 },
+  bed: { width: 1500, depth: 2000, height: 500 },
 };
 
 export const FIXTURE_LABEL: Record<FixtureKind, string> = {
   stair: "楼梯",
-  wardrobe: "衣柜",
+  cabinet: "柜子",
   sofa: "沙发",
+  table: "桌子",
+  stool: "凳子",
+  bed: "床",
 };
+
+export const MAX_FLOORS = 12;
 
 export const ROOM_NAME_PRESETS = ["堂屋", "卧室", "厨房", "餐厅", "卫生间", "过厅", "储藏", "阳台"];
 

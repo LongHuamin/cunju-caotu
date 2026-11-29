@@ -1,5 +1,6 @@
 import { createContext, useContext, type MutableRefObject } from "react";
 import type { HouseViewApi } from "@/lib/view-api";
+import type { Favorite } from "@/lib/storage";
 import type { Fixture, FixtureKind, FloorId, FloorPlan, Mode, Opening, OpeningKind, Project, Selection, Tool } from "@/lib/types";
 
 export type OpeningSize = { width: number; height: number; sill: number };
@@ -44,6 +45,13 @@ export type EditorContextValue = {
   setTool: (tool: Tool) => void;
   setMode: (mode: Mode) => void;
   setFloor: (level: FloorId) => void;
+  addFloor: () => void;
+  removeActiveFloor: () => void;
+  favorites: Favorite[];
+  saveFavorite: (name: string) => void;
+  renameFavorite: (id: string, name: string) => void;
+  deleteFavorite: (id: string) => void;
+  openFavorite: (id: string) => void;
   undo: () => void;
   redo: () => void;
   select: (selection: Selection) => void;

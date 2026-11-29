@@ -21,7 +21,7 @@ export function Inspector() {
       <section className="p-4">
         <h2 className="text-base font-bold">看着房子转一转</h2>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
-          一个手指转动，两指可以放大。下面也有「左转」「俯视」「从南看」。墙面是红砖。左上角是建筑面积，按外墙外皮估算。一层和二层会叠在一起，层高就是两层之间的高度。
+          一个手指转动，两指可以放大。下面也有「左转」「俯视」「从南看」。墙面是红砖。左上角是建筑面积，按外墙外皮估算。每一层会按层高叠在一起。
         </p>
       </section>
     );
@@ -31,7 +31,7 @@ export function Inspector() {
   if (!selection && placing) {
     return <OpeningMetrics kind={editor.tool === "door" ? "door" : "window"} />;
   }
-  if (!selection && (editor.tool === "stair" || editor.tool === "wardrobe" || editor.tool === "sofa")) {
+  if (!selection && (editor.tool === "stair" || editor.tool === "cabinet" || editor.tool === "sofa" || editor.tool === "table" || editor.tool === "stool" || editor.tool === "bed")) {
     return <FixtureMetrics kind={editor.tool} />;
   }
 
@@ -43,9 +43,9 @@ export function Inspector() {
         <ol className="mt-3 space-y-2 text-sm leading-6 text-muted-foreground">
           <li>1. 点「画墙」，按住拖出一道墙。用「移动」拖两端的圆点，可以拉长或缩短。</li>
           <li>2. 围成闭合的一圈，就会出现房间。点房间可以起名。</li>
-          <li>3. 点「门」或「窗」放在墙上。点「楼梯」「衣柜」「沙发」，再点在地面上，选中后可以拖动和旋转。</li>
+          <li>3. 点「门」或「窗」放在墙上。点「楼梯」「柜子」「沙发」「桌子」「凳子」「床」，再点在地面上。</li>
           <li>4. 点「添加尺寸」，再点两个位置，标出它们之间的距离。点「多选」可以一次删掉几面墙或几条尺寸。</li>
-          <li>5. 左侧「看3D」看整栋。画完一层，可以切到二层继续。</li>
+          <li>5. 顶上可以加楼层。左侧「看3D」把每一层叠在一起看。</li>
         </ol>
       </section>
     );
@@ -82,7 +82,7 @@ export function Inspector() {
     return (
       <section className="space-y-3 p-3">
         <h2 className="text-base font-bold">已选 {selection.ids.length} 件</h2>
-        <p className="text-xs text-muted-foreground">可以一次删除这些楼梯、衣柜或沙发。</p>
+        <p className="text-xs text-muted-foreground">可以一次删除这些家具。</p>
         <Button type="button" variant="destructive" className="h-11 w-full font-bold" onClick={editor.deleteSelection}>删除</Button>
       </section>
     );
@@ -237,7 +237,9 @@ function FixtureMetrics({ kind }: { kind: FixtureKind }) {
         <p className="text-xs text-muted-foreground">
           {kind === "stair"
             ? "点在地面上放下一段直跑楼梯。提升高度一般等于层高，立体图里会接到上一层。"
-            : "点在地面上放下。靠近墙时，背面会贴着墙。选中后可以改毫米尺寸。"}
+            : kind === "table" || kind === "stool"
+              ? "点在地面上放下。尺寸按毫米填写，高度会留下来。"
+              : "点在地面上放下。靠近墙时，背面或床头会贴着墙。选中后可以改毫米尺寸。"}
         </p>
       </div>
       <FixtureFields kind={kind} width={size.width} depth={size.depth} height={size.height} onChange={(patch) => editor.setFixtureSize(kind, patch)} />
@@ -258,14 +260,31 @@ function FixtureFields({
   height: number;
   onChange: (patch: { width?: number; depth?: number; height?: number }) => void;
 }) {
-  const widthLabel = kind === "stair" ? "梯宽" : kind === "wardrobe" ? "柜宽" : "沙发宽";
-  const depthLabel = kind === "stair" ? "进深" : kind === "wardrobe" ? "柜深" : "沙发深";
-  const heightLabel = kind === "stair" ? "提升" : "高度";
+  const labels: Record<FixtureKind, [string, string, string]> = {
+    stair: ["梯宽", "进深", "提升"],
+    cabinet: ["柜宽", "柜深", "高度"],
+    sofa: ["沙发宽", "沙发深", "高度"],
+    table: ["桌长", "桌宽", "桌高"],
+    stool: ["凳长", "凳宽", "凳高"],
+    bed: ["床宽", "床长", "床高"],
+  };
+  const [acrossLabel, runLabel, heightLabel] = labels[kind];
+  const fields = kind === "bed"
+    ? [
+        { label: "床长", value: depth, key: "depth" as const },
+        { label: "床宽", value: width, key: "width" as const },
+        { label: "床高", value: height, key: "height" as const },
+      ]
+    : [
+        { label: acrossLabel, value: width, key: "width" as const },
+        { label: runLabel, value: depth, key: "depth" as const },
+        { label: heightLabel, value: height, key: "height" as const },
+      ];
   return (
     <div className="flex flex-wrap gap-2">
-      <MmField label={widthLabel} value={width} onCommit={(mm) => onChange({ width: mm })} />
-      <MmField label={depthLabel} value={depth} onCommit={(mm) => onChange({ depth: mm })} />
-      <MmField label={heightLabel} value={height} onCommit={(mm) => onChange({ height: mm })} />
+      {fields.map((field) => (
+        <MmField key={field.label} label={field.label} value={field.value} onCommit={(mm) => onChange({ [field.key]: mm })} />
+      ))}
     </div>
   );
 }
@@ -311,7 +330,8 @@ function SizeFields({
 function MmField({ label, value, onCommit }: { label: string; value: number; onCommit: (mm: number) => void }) {
   const [text, setText] = useState(String(value));
   const [source, setSource] = useState(value);
-  if (source !== value) {
+  const [focused, setFocused] = useState(false);
+  if (!focused && source !== value) {
     setSource(value);
     setText(String(value));
   }
@@ -324,13 +344,19 @@ function MmField({ label, value, onCommit }: { label: string; value: number; onC
           className="h-12 bg-white text-base"
           aria-label={label}
           value={text}
+          onFocus={() => setFocused(true)}
           onChange={(event) => setText(event.target.value.replace(/[^\d]/g, "").slice(0, 5))}
-          onBlur={() => {
-            if (text === "") {
+          onBlur={(event) => {
+            setFocused(false);
+            const typed = event.currentTarget.value.replace(/[^\d]/g, "");
+            if (typed === "") {
               setText(String(value));
               return;
             }
-            onCommit(Number(text));
+            const next = Number(typed);
+            setText(String(next));
+            setSource(next);
+            onCommit(next);
           }}
           onKeyDown={(event) => {
             if (event.key === "Enter") event.currentTarget.blur();

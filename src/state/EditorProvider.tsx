@@ -2,20 +2,24 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { createExampleProject } from "@/lib/example";
 import { findRooms } from "@/lib/rooms";
 import {
+  canAddFloor,
   changeWallLength,
   clampOpening,
   copyFloor,
   emptyFloor,
+  floorIsEmpty,
+  floorLabel,
   floorOf,
   overlaps,
   renameRoom,
   replaceFloor,
   setStoryHeight,
+  uid,
   withWalls,
 } from "@/lib/project";
-import { emptySettings, loadPersisted, parseProjectFile, savePersisted, serializeProject } from "@/lib/storage";
+import { emptySettings, loadFavorites, loadPersisted, parseProjectFile, savePersisted, serializeProject, writeFavorites, type Favorite } from "@/lib/storage";
 import { clampFixtureSize, snapAngle } from "@/lib/fixtures";
-import { FIXTURE_DEFAULTS, LIMITS, type FixtureKind, type FloorId, type FloorPlan, type Mode, type Opening, type Project, type Selection, type Tool } from "@/lib/types";
+import { FIXTURE_DEFAULTS, LIMITS, MAX_FLOORS, type FixtureKind, type FloorPlan, type Mode, type Opening, type Project, type Selection, type Tool } from "@/lib/types";
 import type { HouseViewApi } from "@/lib/view-api";
 import { EditorContext, type ApplyOptions, type ConfirmState, type EditorContextValue } from "@/state/editor-context";
 
@@ -35,6 +39,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   const [doorSize, setDoorSize] = useState({ width: 900, height: 2100, sill: 0 });
   const [windowSize, setWindowSize] = useState({ width: 1500, height: 1500, sill: 900 });
   const [fixtureSize, setFixtureSizeState] = useState({ ...FIXTURE_DEFAULTS });
+  const [favorites, setFavorites] = useState<Favorite[]>(() => loadFavorites());
   const [coachSeen, setCoachSeen] = useState(boot.coachSeen);
   const [moreOpen, setMoreOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -63,6 +68,10 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     savePersisted({ project, grid, ortho, defaultThickness, showGhost, coachSeen });
   }, [project, grid, ortho, defaultThickness, showGhost, coachSeen]);
+
+  useEffect(() => {
+    writeFavorites(favorites);
+  }, [favorites]);
 
   const showToast = useCallback((text: string) => {
     setToast(text);
@@ -146,8 +155,9 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     coalesceRef.current = null;
   }, []);
 
-  const setFloor = useCallback((level: FloorId) => {
-    const target = project.floors[level - 1];
+  const setFloor = useCallback((level: number) => {
+    const target = project.floors.find((floor) => floor.level === level);
+    if (!target) return;
     setHistory((current) => ({ ...current, project: { ...current.project, activeFloor: level } }));
     setSelection(null);
     if (target.walls.length === 0) setToolState("wall");
@@ -371,6 +381,92 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       else setWindowSize(clampSize);
     },
     setMoreOpen,
+    addFloor: () => {
+      if (!canAddFloor(project)) {
+        showToast(`最多${MAX_FLOORS}层。`);
+        return;
+      }
+      const story = floorOf(project).storyHeight;
+      const level = project.floors.length + 1;
+      const floors = [...project.floors, emptyFloor(level, story)];
+      setHistory((current) => ({
+        project: { ...current.project, floors, activeFloor: level },
+        past: [...current.past, current.project].slice(-50),
+        future: [],
+      }));
+      setSelection(null);
+      setToolState("wall");
+      showToast(`已加上${floorLabel(level)}。`);
+    },
+    removeActiveFloor: () => {
+      if (project.floors.length <= 1) {
+        showToast("至少留一层。");
+        return;
+      }
+      const level = project.activeFloor;
+      const run = () => {
+        setHistory((current) => {
+          const removed = current.project.activeFloor;
+          const kept = current.project.floors.filter((floor) => floor.level !== removed);
+          const floors = kept
+            .sort((a, b) => a.level - b.level)
+            .map((floor, index) => ({ ...floor, level: index + 1 }));
+          const active = Math.min(removed, floors.length);
+          return {
+            project: { ...current.project, floors, activeFloor: active },
+            past: [...current.past, current.project].slice(-50),
+            future: [],
+          };
+        });
+        setSelection(null);
+        showToast("已去掉这一层。");
+      };
+      if (floorIsEmpty(floorOf(project))) run();
+      else {
+        setConfirm({
+          title: `去掉${floorLabel(level)}？`,
+          body: "这一层上的墙、门窗和家具会一起去掉。点撤销可以找回来。",
+          confirmLabel: "去掉",
+          destructive: true,
+          action: run,
+        });
+      }
+    },
+    favorites,
+    saveFavorite: (name: string) => {
+      const trimmed = name.trim().slice(0, 24) || `收藏 ${favorites.length + 1}`;
+      const snapshot = JSON.parse(JSON.stringify(project)) as Project;
+      setFavorites((current) => [{ id: uid("fav"), name: trimmed, savedAt: Date.now(), project: snapshot }, ...current].slice(0, 40));
+      showToast(`已收藏「${trimmed}」。`);
+    },
+    renameFavorite: (id: string, name: string) => {
+      const trimmed = name.trim().slice(0, 24);
+      if (!trimmed) return;
+      setFavorites((current) => current.map((item) => (item.id === id ? { ...item, name: trimmed } : item)));
+    },
+    deleteFavorite: (id: string) => {
+      setFavorites((current) => current.filter((item) => item.id !== id));
+      showToast("已删除这份收藏。");
+    },
+    openFavorite: (id: string) => {
+      const favorite = favorites.find((item) => item.id === id);
+      if (!favorite) return;
+      const snapshot = JSON.parse(JSON.stringify(favorite.project)) as Project;
+      const run = () => {
+        replaceProject(snapshot, `已打开「${favorite.name}」。`);
+      };
+      const same = JSON.stringify(project) === JSON.stringify(favorite.project);
+      if (same || !project.floors.some((floor) => !floorIsEmpty(floor))) {
+        run();
+        return;
+      }
+      setConfirm({
+        title: `打开「${favorite.name}」？`,
+        body: "当前图纸会被换掉。点撤销可以找回来。",
+        confirmLabel: "打开",
+        action: run,
+      });
+    },
     dismissCoach: () => setCoachSeen(true),
     loadExample: () => {
       setMoreOpen(false);
@@ -378,29 +474,40 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       setToolState("select");
     },
     copyActiveFloor: () => {
-      const target: FloorId = project.activeFloor === 1 ? 2 : 1;
+      const floors = [...project.floors].sort((a, b) => a.level - b.level);
+      const index = floors.findIndex((floor) => floor.level === project.activeFloor);
+      const target = floors[index + 1] ?? floors[index - 1];
+      if (!target) {
+        showToast("先点「+」加一层，再复制。");
+        return;
+      }
       if (floorOf(project).walls.length === 0) {
         showToast("这一层还没有墙，没法复制。");
         return;
       }
       const run = () => {
-        let copied = project;
         setHistory((current) => {
-          const to: FloorId = current.project.activeFloor === 1 ? 2 : 1;
-          const next = copyFloor(current.project, current.project.activeFloor, to);
-          copied = { ...next, activeFloor: to };
-          return { project: copied, past: [...current.past, current.project].slice(-50), future: [] };
+          const ordered = [...current.project.floors].sort((a, b) => a.level - b.level);
+          const here = ordered.findIndex((floor) => floor.level === current.project.activeFloor);
+          const dest = ordered[here + 1] ?? ordered[here - 1];
+          if (!dest) return current;
+          const next = copyFloor(current.project, current.project.activeFloor, dest.level);
+          return {
+            project: { ...next, activeFloor: dest.level },
+            past: [...current.past, current.project].slice(-50),
+            future: [],
+          };
         });
         setSelection(null);
         setMoreOpen(false);
         setFitToken((token) => token + 1);
-        showToast(target === 2 ? "已复制到二层。" : "已复制到一层。");
+        showToast(`已复制到${floorLabel(target.level)}。`);
       };
-      if (floorOf(project, target).walls.length > 0) {
+      if (!floorIsEmpty(target)) {
         setMoreOpen(false);
         setConfirm({
-          title: target === 2 ? "覆盖二层？" : "覆盖一层？",
-          body: "另一层现在的墙、门和窗会被换掉。换掉之后还可以点撤销。",
+          title: `覆盖${floorLabel(target.level)}？`,
+          body: "那一层现在的墙、门窗和家具会被换掉。换掉之后还可以点撤销。",
           confirmLabel: "覆盖",
           destructive: true,
           action: run,
@@ -411,13 +518,14 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     },
     clearActiveFloor: () => {
       setMoreOpen(false);
+      const name = floorLabel(project.activeFloor);
       setConfirm({
-        title: project.activeFloor === 1 ? "清空一层？" : "清空二层？",
-        body: "这一层的墙、门窗和房间名都会去掉。点撤销可以找回来。",
+        title: `清空${name}？`,
+        body: "这一层的墙、门窗、家具和房间名都会去掉。点撤销可以找回来。",
         confirmLabel: "清空",
         destructive: true,
         action: () => {
-          updateActive((floor) => emptyFloor(floor.level), { selection: null, toast: "这一层已清空。" });
+          updateActive((floor) => emptyFloor(floor.level, floor.storyHeight), { selection: null, toast: "这一层已清空。" });
           setToolState("wall");
         },
       });
@@ -426,7 +534,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       setMoreOpen(false);
       setConfirm({
         title: "整栋都清空？",
-        body: "一层和二层都会去掉。点撤销可以找回来。",
+        body: "每一层的墙和家具都会去掉。点撤销可以找回来。",
         confirmLabel: "全部清空",
         destructive: true,
         action: () => {
@@ -477,6 +585,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     setViewFloors,
   }), [
     applyFloor,
+    favorites,
     coachSeen,
     confirm,
     defaultThickness,

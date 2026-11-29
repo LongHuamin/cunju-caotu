@@ -1,6 +1,7 @@
 import { boundsOfWalls, dist, normalize, projectPoint } from "@/lib/geometry";
 import { findRooms } from "@/lib/rooms";
-import type { FloorId, Point, Project, Wall } from "@/lib/types";
+import { floorLabel } from "@/lib/project";
+import type { Point, Project, Wall } from "@/lib/types";
 
 export type AreaLine = { title: string; area: number };
 
@@ -43,8 +44,9 @@ export function buildingAreaMm2(walls: Wall[]): number {
 }
 
 export function buildingAreaLines(project: Project, mode: "all" | "current"): AreaLine[] {
+  const current = project.floors.find((floor) => floor.level === project.activeFloor) ?? project.floors[0];
   const floors = mode === "current"
-    ? [project.floors[project.activeFloor - 1]]
+    ? (current ? [current] : [])
     : project.floors.filter((floor) => floor.walls.length > 0);
   const rows = floors
     .filter((floor) => floor.walls.length > 0)
@@ -53,15 +55,11 @@ export function buildingAreaLines(project: Project, mode: "all" | "current"): Ar
   if (rows.length === 0) return [];
   if (rows.length === 1) return [{ title: "建筑面积", area: rows[0].area }];
   const lines = rows.map((row) => ({
-    title: `${floorName(row.level)} 建筑面积`,
+    title: `${floorLabel(row.level)} 建筑面积`,
     area: row.area,
   }));
   lines.push({ title: "合计", area: rows.reduce((sum, row) => sum + row.area, 0) });
   return lines;
-}
-
-function floorName(level: FloorId): string {
-  return level === 1 ? "一层" : "二层";
 }
 
 function averageThickness(walls: Wall[]): number {

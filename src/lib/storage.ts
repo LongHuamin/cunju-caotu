@@ -1,6 +1,6 @@
 import { createEmptyProject } from "@/lib/project";
 import { clampFixtureSize } from "@/lib/fixtures";
-import { LIMITS, type Dimension, type Fixture, type FixtureKind, type FloorId, type FloorPlan, type Opening, type Project, type Wall } from "@/lib/types";
+import { FIXTURE_DEFAULTS, LIMITS, type Dimension, type Fixture, type FixtureKind, type FloorId, type FloorPlan, type Opening, type Project, type Wall } from "@/lib/types";
 
 const KEY = "cunju-caotu-v1";
 
@@ -68,12 +68,16 @@ function parseSettings(data: unknown): PersistedSettings | null {
 function parseProject(data: unknown): Project | null {
   if (!data || typeof data !== "object") return null;
   const record = data as { activeFloor?: number; floors?: unknown };
-  if (!Array.isArray(record.floors) || record.floors.length < 2) return null;
-  const first = parseFloor(record.floors[0], 1);
-  const second = parseFloor(record.floors[1], 2);
-  if (!first || !second) return null;
-  const activeFloor: FloorId = record.activeFloor === 2 ? 2 : 1;
-  return { activeFloor, floors: [first, second] };
+  if (!Array.isArray(record.floors) || record.floors.length < 1) return null;
+  const floors: FloorPlan[] = [];
+  record.floors.forEach((item, index) => {
+    const floor = parseFloor(item, index + 1);
+    if (floor) floors.push(floor);
+  });
+  if (floors.length < 1) return null;
+  const requested = typeof record.activeFloor === "number" ? Math.round(record.activeFloor) : 1;
+  const activeFloor = floors.some((floor) => floor.level === requested) ? requested : floors[0].level;
+  return { activeFloor, floors };
 }
 
 function parseFloor(data: unknown, level: FloorId): FloorPlan | null {
@@ -133,13 +137,14 @@ function parseFixture(data: unknown): Fixture | null {
   if (!data || typeof data !== "object") return null;
   const fixture = data as Partial<Fixture>;
   if (!fixture.id) return null;
-  if (fixture.kind !== "stair" && fixture.kind !== "wardrobe" && fixture.kind !== "sofa") return null;
+  const kind = normalizeFixtureKind(fixture.kind);
+  if (!kind) return null;
   if (typeof fixture.x !== "number" || typeof fixture.y !== "number") return null;
-  const kind: FixtureKind = fixture.kind;
+  const fallback = FIXTURE_DEFAULTS[kind];
   const size = clampFixtureSize(kind, {
-    width: typeof fixture.width === "number" ? fixture.width : 0,
-    depth: typeof fixture.depth === "number" ? fixture.depth : 0,
-    height: typeof fixture.height === "number" ? fixture.height : 0,
+    width: typeof fixture.width === "number" ? fixture.width : fallback.width,
+    depth: typeof fixture.depth === "number" ? fixture.depth : fallback.depth,
+    height: typeof fixture.height === "number" ? fixture.height : fallback.height,
   });
   const rotation = typeof fixture.rotation === "number" && Number.isFinite(fixture.rotation) ? fixture.rotation : 0;
   return {
@@ -160,6 +165,12 @@ function parseDimension(data: unknown): Dimension | null {
   const b = { x: Math.round(dimension.b.x), y: Math.round(dimension.b.y) };
   if (Math.hypot(b.x - a.x, b.y - a.y) < 40) return null;
   return { id: String(dimension.id), a, b };
+}
+
+function normalizeFixtureKind(kind: unknown): FixtureKind | null {
+  if (kind === "wardrobe" || kind === "cabinet") return "cabinet";
+  if (kind === "stair" || kind === "sofa" || kind === "table" || kind === "stool" || kind === "bed") return kind;
+  return null;
 }
 
 function parseWall(data: unknown): Wall | null {
@@ -201,6 +212,45 @@ function pointOk(point: unknown): point is { x: number; y: number } {
 function num(value: unknown, fallback: number, min: number, max: number): number {
   const n = typeof value === "number" && Number.isFinite(value) ? value : fallback;
   return Math.min(max, Math.max(min, Math.round(n)));
+}
+
+const FAVORITES_KEY = "cunju-caotu-favorites-v1";
+
+export type Favorite = {
+  id: string;
+  name: string;
+  savedAt: number;
+  project: Project;
+};
+
+export function loadFavorites(): Favorite[] {
+  try {
+    const raw = localStorage.getItem(FAVORITES_KEY);
+    if (!raw) return [];
+    const data = JSON.parse(raw);
+    if (!Array.isArray(data)) return [];
+    const favorites: Favorite[] = [];
+    for (const item of data) {
+      if (!item || typeof item !== "object") continue;
+      const record = item as { id?: unknown; name?: unknown; savedAt?: unknown; project?: unknown };
+      const project = parseProject(record.project);
+      const name = String(record.name ?? "").trim().slice(0, 24);
+      if (!project || !record.id || !name) continue;
+      favorites.push({
+        id: String(record.id),
+        name,
+        savedAt: typeof record.savedAt === "number" ? record.savedAt : Date.now(),
+        project,
+      });
+    }
+    return favorites.sort((a, b) => b.savedAt - a.savedAt);
+  } catch {
+    return [];
+  }
+}
+
+export function writeFavorites(favorites: Favorite[]) {
+  localStorage.setItem(FAVORITES_KEY, JSON.stringify(favorites));
 }
 
 export function emptySettings(): PersistedSettings {

@@ -141,20 +141,23 @@ function drawFixture(ctx: CanvasRenderingContext2D, fixture: Fixture, view: View
   ctx.globalAlpha = ghost ? 0.55 : 1;
   ctx.lineWidth = selected ? 2.5 : 1.5;
   ctx.strokeStyle = selected ? BRICK : "#5c4636";
-  ctx.fillStyle = fixture.kind === "sofa" ? "#e7d3c0" : fixture.kind === "wardrobe" ? "#f4e7d4" : "#f7f1e8";
+  ctx.fillStyle = fixtureFill(fixture.kind);
   ctx.beginPath();
   ctx.rect(-width / 2, -depth / 2, width, depth);
   ctx.fill();
   ctx.stroke();
   if (fixture.kind === "stair") drawStairSymbol(ctx, width, depth);
-  else if (fixture.kind === "wardrobe") drawWardrobeSymbol(ctx, width, depth);
-  else drawSofaSymbol(ctx, width, depth);
+  else if (fixture.kind === "cabinet") drawWardrobeSymbol(ctx, width, depth);
+  else if (fixture.kind === "sofa") drawSofaSymbol(ctx, width, depth);
+  else if (fixture.kind === "table") drawTableSymbol(ctx, width, depth);
+  else if (fixture.kind === "stool") drawStoolSymbol(ctx, width, depth);
+  else drawBedSymbol(ctx, width, depth);
   if (selected && width > 28) {
     ctx.fillStyle = INK;
     ctx.font = `600 11px ${FONT}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(`${formatMeters(fixture.width)} × ${formatMeters(fixture.depth)}`, 0, 0);
+    ctx.fillText(`${formatMeters(fixture.width)} × ${formatMeters(fixture.depth)} × ${formatMeters(fixture.height)}`, 0, 0);
   } else if (Math.min(width, depth) > 22) {
     ctx.fillStyle = "#5c4636";
     ctx.font = `700 12px ${FONT}`;
@@ -199,6 +202,45 @@ function drawWardrobeSymbol(ctx: CanvasRenderingContext2D, width: number, depth:
   ctx.moveTo(0, -depth / 2 + 4);
   ctx.lineTo(0, depth / 2 - 7);
   ctx.stroke();
+}
+
+function fixtureFill(kind: Fixture["kind"]): string {
+  if (kind === "sofa") return "#e7d3c0";
+  if (kind === "cabinet") return "#f4e7d4";
+  if (kind === "table") return "#f6efe2";
+  if (kind === "stool") return "#efe2d0";
+  if (kind === "bed") return "#f7f4ee";
+  return "#f7f1e8";
+}
+
+function drawTableSymbol(ctx: CanvasRenderingContext2D, width: number, depth: number) {
+  const insetX = Math.max(6, width * 0.12);
+  const insetY = Math.max(6, depth * 0.16);
+  ctx.strokeStyle = "#8a6239";
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(-width / 2 + insetX, -depth / 2 + insetY, width - insetX * 2, depth - insetY * 2);
+  for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+    ctx.fillStyle = "#8a6239";
+    ctx.fillRect(sx * (width / 2 - 7) - 2, sy * (depth / 2 - 7) - 2, 4, 4);
+  }
+}
+
+function drawStoolSymbol(ctx: CanvasRenderingContext2D, width: number, depth: number) {
+  ctx.beginPath();
+  ctx.strokeStyle = "#8a6239";
+  ctx.lineWidth = 1.5;
+  ctx.ellipse(0, 0, Math.max(4, width * 0.28), Math.max(4, depth * 0.28), 0, 0, Math.PI * 2);
+  ctx.stroke();
+}
+
+function drawBedSymbol(ctx: CanvasRenderingContext2D, width: number, depth: number) {
+  const head = Math.max(7, depth * 0.12);
+  ctx.fillStyle = "#8a5a32";
+  ctx.fillRect(-width / 2, -depth / 2, width, head);
+  ctx.strokeRect(-width / 2, -depth / 2, width, head);
+  ctx.strokeStyle = "#c9b59a";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(-width / 2 + 5, -depth / 2 + head + 4, width - 10, Math.max(6, depth * 0.22));
 }
 
 function drawSofaSymbol(ctx: CanvasRenderingContext2D, width: number, depth: number) {

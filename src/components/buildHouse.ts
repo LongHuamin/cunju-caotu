@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { boundsOfWalls, colorForKey, dist, formatArea, formatMeters, insetPolygon, wallSpans } from "@/lib/geometry";
-import { roomDisplayName } from "@/lib/project";
+import { floorLabel, roomDisplayName } from "@/lib/project";
 import { findRooms } from "@/lib/rooms";
 import { ROOM_COLORS, type Fixture, type FloorPlan, type Opening, type Point, type Project, type Wall } from "@/lib/types";
 
@@ -13,8 +13,11 @@ export function buildHouse(project: Project, floorsMode: "all" | "current"): THR
   const root = new THREE.Group();
   const structure = new THREE.Group();
   structure.name = "structure";
-  const visible = (floorsMode === "current" ? [project.floors[project.activeFloor - 1]] : project.floors)
-    .filter((floor) => floor.walls.length > 0);
+  const ordered = [...project.floors].sort((a, b) => a.level - b.level);
+  const visible = (floorsMode === "current"
+    ? ordered.filter((floor) => floor.level === project.activeFloor)
+    : ordered
+  ).filter((floor) => floor.walls.length > 0);
   if (visible.length === 0) return root;
 
   const bounds = boundsOfWalls(visible.flatMap((floor) => floor.walls), 0);
@@ -42,9 +45,15 @@ export function buildHouse(project: Project, floorsMode: "all" | "current"): THR
   foundation.position.set(cx, -0.06, cz);
   structure.add(foundation);
 
-  const upperBase = project.floors[0].storyHeight * M;
+  const elevationOf = new Map<number, number>();
+  let cursor = 0;
+  for (const floor of ordered) {
+    elevationOf.set(floor.level, cursor);
+    cursor += floor.storyHeight * M;
+  }
   for (const floor of visible) {
-    addFloor(structure, floor, floor.level === 1 ? 0 : upperBase);
+    const elevation = floorsMode === "current" ? 0 : elevationOf.get(floor.level) ?? 0;
+    addFloor(structure, floor, elevation);
   }
   root.add(structure);
   return root;
@@ -68,7 +77,7 @@ function addFloor(root: THREE.Group, floor: FloorPlan, elevation: number) {
   addFloorDimensions(root, floor, rooms, elevation);
 
   const bounds = boundsOfWalls(floor.walls, 0);
-  const tag = makeSprite(floor.level === 1 ? "一层" : "二层");
+  const tag = makeSprite(floorLabel(floor.level));
   tag.position.set(bounds.minX * M, elevation + floor.storyHeight * M * 0.55, bounds.minY * M - 0.55);
   root.add(tag);
 }
@@ -137,8 +146,11 @@ function addFixture(root: THREE.Group, fixture: Fixture, storyHeight: number, el
   group.position.set(fixture.x * M, elevation + 0.01, fixture.y * M);
   group.rotation.y = -fixture.rotation;
   if (fixture.kind === "stair") addStair(group, fixture, storyHeight);
-  else if (fixture.kind === "wardrobe") addWardrobe(group, fixture);
-  else addSofa(group, fixture);
+  else if (fixture.kind === "cabinet") addCabinet(group, fixture);
+  else if (fixture.kind === "sofa") addSofa(group, fixture);
+  else if (fixture.kind === "table") addTable(group, fixture);
+  else if (fixture.kind === "stool") addStool(group, fixture);
+  else addBed(group, fixture);
   root.add(group);
 }
 
@@ -161,7 +173,7 @@ function addStair(group: THREE.Group, fixture: Fixture, storyHeight: number) {
   }
 }
 
-function addWardrobe(group: THREE.Group, fixture: Fixture) {
+function addCabinet(group: THREE.Group, fixture: Fixture) {
   const width = fixture.width * M;
   const depth = fixture.depth * M;
   const height = fixture.height * M;
@@ -183,6 +195,71 @@ function addWardrobe(group: THREE.Group, fixture: Fixture) {
   );
   seam.position.set(0, height * 0.48, depth / 2 + 0.012);
   group.add(seam);
+}
+
+function addTable(group: THREE.Group, fixture: Fixture) {
+  const width = fixture.width * M;
+  const depth = fixture.depth * M;
+  const height = fixture.height * M;
+  const topThickness = Math.min(0.05, height * 0.12);
+  const wood = new THREE.MeshStandardMaterial({ color: "#c4a574", roughness: 0.7, metalness: 0 });
+  const legMat = new THREE.MeshStandardMaterial({ color: "#8a6239", roughness: 0.8, metalness: 0 });
+  const top = new THREE.Mesh(new THREE.BoxGeometry(width, topThickness, depth), wood);
+  top.position.y = height - topThickness / 2;
+  group.add(top);
+  const legH = Math.max(0.05, height - topThickness);
+  const leg = 0.06;
+  const ix = width / 2 - 0.1;
+  const iz = depth / 2 - 0.1;
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(leg, legH, leg), legMat);
+      mesh.position.set(sx * ix, legH / 2, sz * iz);
+      group.add(mesh);
+    }
+  }
+}
+
+function addStool(group: THREE.Group, fixture: Fixture) {
+  const width = fixture.width * M;
+  const depth = fixture.depth * M;
+  const height = fixture.height * M;
+  const seatT = Math.min(0.05, height * 0.22);
+  const wood = new THREE.MeshStandardMaterial({ color: "#b08968", roughness: 0.75, metalness: 0 });
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(width, seatT, depth), wood);
+  seat.position.y = height - seatT / 2;
+  group.add(seat);
+  const legH = Math.max(0.05, height - seatT);
+  const leg = Math.min(0.045, width * 0.12);
+  const ix = Math.max(leg, width / 2 - leg * 1.4);
+  const iz = Math.max(leg, depth / 2 - leg * 1.4);
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(leg, legH, leg), wood);
+      mesh.position.set(sx * ix, legH / 2, sz * iz);
+      group.add(mesh);
+    }
+  }
+}
+
+function addBed(group: THREE.Group, fixture: Fixture) {
+  const width = fixture.width * M;
+  const depth = fixture.depth * M;
+  const height = fixture.height * M;
+  const frame = new THREE.MeshStandardMaterial({ color: "#8a5a32", roughness: 0.72, metalness: 0 });
+  const linen = new THREE.MeshStandardMaterial({ color: "#f4efe6", roughness: 0.9, metalness: 0 });
+  const baseH = height * 0.28;
+  const base = new THREE.Mesh(new THREE.BoxGeometry(width * 0.96, baseH, depth * 0.96), frame);
+  base.position.set(0, baseH / 2, depth * 0.02);
+  group.add(base);
+  const mattressH = height - baseH;
+  const mattress = new THREE.Mesh(new THREE.BoxGeometry(width * 0.9, mattressH, depth * 0.82), linen);
+  mattress.position.set(0, baseH + mattressH / 2, depth * 0.06);
+  group.add(mattress);
+  const boardH = height + 0.42;
+  const board = new THREE.Mesh(new THREE.BoxGeometry(width, boardH, 0.08), frame);
+  board.position.set(0, boardH / 2, -depth / 2 + 0.04);
+  group.add(board);
 }
 
 function addSofa(group: THREE.Group, fixture: Fixture) {

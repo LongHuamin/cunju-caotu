@@ -1,4 +1,5 @@
-import { Columns2, DoorOpen, Ellipsis, MousePointer2, PenLine, RectangleHorizontal, Redo2, Ruler, Sofa, SquareDashedMousePointer, Trash2, TrendingUp, Undo2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Armchair, BedDouble, Circle, Columns2, DoorOpen, Ellipsis, MousePointer2, PenLine, RectangleHorizontal, Redo2, Ruler, Sofa, Square, SquareDashedMousePointer, Trash2, TrendingUp, Undo2 } from "lucide-react";
 import { formatMeters } from "@/lib/geometry";
 import { floorOf } from "@/lib/project";
 import { LIMITS, type Tool } from "@/lib/types";
@@ -6,17 +7,28 @@ import { useEditor } from "@/state/editor-context";
 import { Button } from "@/components/ui/button";
 import { cancelMoreClose, scheduleMoreClose, useFinePointer } from "@/components/MoreSheet";
 
-const tools: { id: Tool; label: string; icon: typeof PenLine }[] = [
+const toolsBefore: { id: Tool; label: string; icon: typeof PenLine }[] = [
   { id: "wall", label: "画墙", icon: PenLine },
   { id: "door", label: "门", icon: DoorOpen },
   { id: "window", label: "窗", icon: RectangleHorizontal },
   { id: "stair", label: "楼梯", icon: TrendingUp },
-  { id: "wardrobe", label: "衣柜", icon: Columns2 },
-  { id: "sofa", label: "沙发", icon: Sofa },
+];
+
+const toolsAfter: { id: Tool; label: string; icon: typeof PenLine }[] = [
   { id: "select", label: "移动", icon: MousePointer2 },
   { id: "multi", label: "多选", icon: SquareDashedMousePointer },
   { id: "dimension", label: "添加尺寸", icon: Ruler },
 ];
+
+const furniture: { id: Tool; label: string; icon: typeof PenLine }[] = [
+  { id: "cabinet", label: "柜子", icon: Columns2 },
+  { id: "sofa", label: "沙发", icon: Sofa },
+  { id: "table", label: "桌子", icon: Square },
+  { id: "stool", label: "凳子", icon: Circle },
+  { id: "bed", label: "床", icon: BedDouble },
+];
+
+let furnitureCloseTimer = 0;
 
 export function Toolbar() {
   const editor = useEditor();
@@ -40,17 +52,12 @@ function DrawTools() {
   const editor = useEditor();
   return (
     <>
-      {tools.map((tool) => (
-        <Button
-          key={tool.id}
-          type="button"
-          variant={editor.tool === tool.id ? "default" : "outline"}
-          className="tool-btn bg-white data-[variant=default]:bg-primary"
-          onClick={() => editor.setTool(tool.id === "multi" && editor.tool === "multi" ? "select" : tool.id)}
-        >
-          <tool.icon />
-          {tool.label}
-        </Button>
+      {toolsBefore.map((tool) => (
+        <ToolButton key={tool.id} id={tool.id} label={tool.label} icon={tool.icon} />
+      ))}
+      <FurnitureButton />
+      {toolsAfter.map((tool) => (
+        <ToolButton key={tool.id} id={tool.id} label={tool.label} icon={tool.icon} />
       ))}
       <Button type="button" variant="outline" className="tool-btn bg-white" disabled={!editor.canUndo} onClick={editor.undo}>
         <Undo2 />撤销
@@ -61,6 +68,92 @@ function DrawTools() {
       <Button type="button" variant="outline" className="tool-btn bg-white" onClick={editor.deleteSelection}>
         <Trash2 />删除
       </Button>
+    </>
+  );
+}
+
+function ToolButton({ id, label, icon: Icon }: { id: Tool; label: string; icon: typeof PenLine }) {
+  const editor = useEditor();
+  return (
+    <Button
+      type="button"
+      variant={editor.tool === id ? "default" : "outline"}
+      className="tool-btn bg-white data-[variant=default]:bg-primary"
+      onClick={() => editor.setTool(id === "multi" && editor.tool === "multi" ? "select" : id)}
+    >
+      <Icon />
+      {label}
+    </Button>
+  );
+}
+
+function FurnitureButton() {
+  const editor = useEditor();
+  const fine = useFinePointer();
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const [box, setBox] = useState({ top: 80, left: 88 });
+  const active = furniture.some((item) => item.id === editor.tool);
+  const placeBox = () => {
+    const rect = buttonRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    setBox({ top: rect.top, left: rect.right + 8 });
+  };
+  useEffect(() => {
+    if (!open) return;
+    placeBox();
+    const onResize = () => placeBox();
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [open]);
+  const close = () => setOpen(false);
+  const cancelClose = () => window.clearTimeout(furnitureCloseTimer);
+  const leave = () => {
+    if (!fine) return;
+    cancelClose();
+    furnitureCloseTimer = window.setTimeout(close, 280);
+  };
+  return (
+    <>
+      <Button
+        ref={buttonRef}
+        type="button"
+        variant={active || open ? "default" : "outline"}
+        className={`tool-btn bg-white data-[variant=default]:bg-primary ${open ? "relative z-50" : ""}`}
+        onClick={() => setOpen((value) => !value)}
+        onPointerEnter={cancelClose}
+        onPointerLeave={leave}
+      >
+        <Armchair />
+        家具
+      </Button>
+      {open && !fine ? (
+        <button type="button" className="fixed inset-0 z-40 bg-black/20" aria-label="关闭家具" onClick={close} />
+      ) : null}
+      {open ? (
+        <div
+          className="fixed z-50 flex w-36 flex-col gap-1.5 rounded-2xl border border-border bg-[#fffdf8] p-2 shadow-lg"
+          style={{ top: box.top, left: box.left }}
+          onPointerEnter={cancelClose}
+          onPointerLeave={leave}
+        >
+          {furniture.map((item) => (
+            <Button
+              key={item.id}
+              type="button"
+              variant={editor.tool === item.id ? "default" : "outline"}
+              className="tool-btn bg-white data-[variant=default]:bg-primary"
+              onClick={() => {
+                editor.setTool(item.id);
+                close();
+              }}
+            >
+              <item.icon />
+              {item.label}
+            </Button>
+          ))}
+        </div>
+      ) : null}
     </>
   );
 }

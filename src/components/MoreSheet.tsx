@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { formatMeters } from "@/lib/geometry";
+import { floorLabel } from "@/lib/project";
 import { LIMITS } from "@/lib/types";
 import { useEditor } from "@/state/editor-context";
 import { Button } from "@/components/ui/button";
@@ -32,7 +33,10 @@ export function MoreFlyout() {
   const editor = useEditor();
   const fine = useFinePointer();
   const fileRef = useRef<HTMLInputElement>(null);
-  const other = editor.project.activeFloor === 1 ? "二层" : "一层";
+  const floors = [...editor.project.floors].sort((a, b) => a.level - b.level);
+  const index = floors.findIndex((floor) => floor.level === editor.project.activeFloor);
+  const otherFloor = floors[index + 1] ?? floors[index - 1];
+  const other = otherFloor ? floorLabel(otherFloor.level) : "另一层";
   if (!editor.moreOpen) {
     return (
       <input

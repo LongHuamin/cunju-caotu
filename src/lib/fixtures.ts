@@ -1,10 +1,26 @@
 import { projectPoint, snapValue } from "@/lib/geometry";
-import { FIXTURE_DEFAULTS, type Fixture, type FixtureKind, type Point, type Wall } from "@/lib/types";
+import { FIXTURE_DEFAULTS, FIXTURE_LABEL, type Fixture, type FixtureKind, type Point, type Wall } from "@/lib/types";
+
+export function isFixtureKind(value: string): value is FixtureKind {
+  return value in FIXTURE_LABEL;
+}
 
 const RANGE: Record<FixtureKind, { width: [number, number]; depth: [number, number]; height: [number, number] }> = {
   stair: { width: [700, 1800], depth: [1400, 7000], height: [800, 4500] },
-  wardrobe: { width: [600, 3600], depth: [400, 900], height: [1600, 2800] },
-  sofa: { width: [1200, 3600], depth: [700, 1400], height: [600, 1100] },
+  cabinet: { width: [400, 4800], depth: [300, 1200], height: [400, 4500] },
+  sofa: { width: [1200, 3600], depth: [700, 1400], height: [400, 1400] },
+  table: { width: [600, 3200], depth: [400, 1800], height: [400, 1200] },
+  stool: { width: [250, 900], depth: [250, 900], height: [250, 900] },
+  bed: { width: [800, 2400], depth: [1200, 2400], height: [200, 1200] },
+};
+
+const BACK_TO_WALL: Record<FixtureKind, boolean> = {
+  stair: true,
+  cabinet: true,
+  sofa: true,
+  bed: true,
+  table: false,
+  stool: false,
 };
 
 export function clampFixtureSize(
@@ -75,6 +91,7 @@ export function fixturePose(
   let y = snapValue(raw.y, grid);
   let rotation = 0;
   let nearest: { gap: number; point: Point; normal: Point; thickness: number } | null = null;
+  if (!BACK_TO_WALL[kind]) return { x, y, rotation, width: fitted.width, depth: fitted.depth, height: fitted.height };
   for (const wall of walls) {
     const projected = projectPoint(raw, wall.a, wall.b);
     if (projected.t <= 0.04 || projected.t >= 0.96 || projected.dist > 560) continue;

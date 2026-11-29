@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { drawPlan, type View } from "@/components/drawPlan";
 import { boundsOfWalls, formatMeters, roundPoint, snapDimensionPoint, snapPlanPoint, snapPointer, snapValue, snapWallShift, type SnapKind } from "@/lib/geometry";
-import { angleFromHandle, fixturePose } from "@/lib/fixtures";
+import { angleFromHandle, fixturePose, isFixtureKind } from "@/lib/fixtures";
+import { FIXTURE_LABEL } from "@/lib/types";
 import { addSelectable, dimensionsInRect, fixturesInRect, hitDimension, hitTest, nearRotateHandle, toggleSelectable, wallsInRect } from "@/lib/hit";
-import { addWall, clampOpening, floorOf, moveVertex, overlaps, placeOpening, translateWall, uid, withWalls } from "@/lib/project";
+import { addWall, clampOpening, floorLabel, floorOf, moveVertex, neighborFloor, overlaps, placeOpening, translateWall, uid, withWalls } from "@/lib/project";
 import type { Fixture, FixtureKind } from "@/lib/types";
 import { findRooms } from "@/lib/rooms";
 import type { FloorPlan, Point } from "@/lib/types";
@@ -54,10 +55,10 @@ export function PlanCanvas() {
     const project = current.project;
     const real = floorOf(project);
     const floor = previewRef.current ?? real;
-    const other = project.floors[project.activeFloor === 1 ? 1 : 0];
+    const other = neighborFloor(project);
     drawPlan(canvas, {
       floor,
-      ghost: current.showGhost ? other.walls : [],
+      ghost: current.showGhost && other ? other.walls : [],
       rooms: findRooms(floor.walls),
       selection: current.selection,
       draft: draftRef.current,
@@ -237,7 +238,7 @@ export function PlanCanvas() {
       redraw();
       return;
     }
-    if (current.tool === "stair" || current.tool === "wardrobe" || current.tool === "sofa") {
+    if (isFixtureKind(current.tool)) {
       const pose = fixturePose(current.tool, world, floor.walls, current.grid, current.fixtureSize[current.tool]);
       fixtureGhostRef.current = { kind: current.tool, ...pose };
       dragRef.current = { kind: "place", pointerId: event.pointerId, placeKind: current.tool };
@@ -547,11 +548,11 @@ export function PlanCanvas() {
     if (drag.kind === "place") {
       const ghost = fixtureGhostRef.current;
       fixtureGhostRef.current = null;
-      if (ghost && (ghost.kind === "stair" || ghost.kind === "wardrobe" || ghost.kind === "sofa")) {
+      if (ghost && isFixtureKind(ghost.kind)) {
         const id = uid(ghost.kind);
         current.applyFloor(
           { ...floor, fixtures: [...floor.fixtures, { ...ghost, id }] },
-          { selection: { type: "fixture", ids: [id] }, toast: `已放下${ghost.kind === "stair" ? "楼梯" : ghost.kind === "wardrobe" ? "衣柜" : "沙发"}。` },
+          { selection: { type: "fixture", ids: [id] }, toast: `已放下${FIXTURE_LABEL[ghost.kind]}。` },
         );
         current.setTool("select");
         navigator.vibrate?.(8);
@@ -711,7 +712,8 @@ export function PlanCanvas() {
   const active = floorOf(editor.project);
   const bounds = boundsOfWalls(active.walls, 0);
   const hasWalls = active.walls.length > 0;
-  const otherHasWalls = editor.project.floors[editor.project.activeFloor === 1 ? 1 : 0].walls.length > 0;
+  const below = editor.project.floors.find((item) => item.level === active.level - 1) ?? null;
+  const otherHasWalls = Boolean(below && below.walls.length > 0);
   const showCoach = !editor.coachSeen && editor.project.floors.every((floor) => floor.walls.length === 0);
   const selectedCount = editor.selection?.type === "wall"
     ? editor.selection.ids.length
@@ -777,10 +779,10 @@ export function PlanCanvas() {
           </div>
         ) : null}
 
-        {editor.tool === "stair" || editor.tool === "wardrobe" || editor.tool === "sofa" ? (
+        {isFixtureKind(editor.tool) ? (
           <div className="pointer-events-none absolute inset-x-3 top-16 flex justify-center">
             <div className="rounded-full bg-white/95 px-3 py-2 text-sm font-medium shadow-sm ring-1 ring-black/5">
-              点在地面上放下{editor.tool === "stair" ? "楼梯" : editor.tool === "wardrobe" ? "衣柜" : "沙发"}
+              点在地面上放下{FIXTURE_LABEL[editor.tool]}
             </div>
           </div>
         ) : null}
@@ -808,10 +810,10 @@ export function PlanCanvas() {
 
         {!hasWalls && !showCoach ? (
           <div className="pointer-events-none absolute inset-x-4 top-20 rounded-2xl bg-white/92 px-4 py-3 text-sm leading-6 shadow-sm ring-1 ring-black/5">
-            {editor.project.activeFloor === 2 && otherHasWalls
+            {otherHasWalls
               ? editor.showGhost
-                ? "二层还是空的。绿色淡影是一层，可以照着描，也可以在「更多」里把一层复制上来。"
-                : "二层还是空的。可以在「更多」里把一层复制上来。"
+                ? `${floorLabel(active.level)}还是空的。绿色淡影是${floorLabel(below!.level)}，可以照着描，也可以在「更多」里把那一层复制上来。`
+                : `${floorLabel(active.level)}还是空的。可以在「更多」里把下一层复制上来。`
               : "这一层还没有墙。点「画墙」，在格子上按住拖动。"}
           </div>
         ) : null}

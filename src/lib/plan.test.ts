@@ -346,11 +346,19 @@ describe("fixtures", () => {
     expect(pointInFixture({ x: 1000 - 800, y: 2000 }, sofa)).toBe(false);
   });
 
-  it("puts a wardrobe's back against a nearby wall", () => {
+  it("puts a cabinet's back against a nearby wall and keeps a tall height", () => {
     const walls = [{ id: "n", a: { x: 0, y: 0 }, b: { x: 6000, y: 0 }, thickness: 240 }];
-    const pose = fixturePose("wardrobe", { x: 3000, y: 200 }, walls, 100, { width: 1800, depth: 600, height: 2400 });
+    const pose = fixturePose("cabinet", { x: 3000, y: 200 }, walls, 100, { width: 1800, depth: 600, height: 2400 });
     expect(pose.y).toBeGreaterThan(100);
-    expect(pose.depth).toBe(600);
+    expect(pose.height).toBe(2400);
+  });
+
+  it("leaves a table on the grid instead of sticking it to a wall", () => {
+    const walls = [{ id: "n", a: { x: 0, y: 0 }, b: { x: 6000, y: 0 }, thickness: 240 }];
+    const pose = fixturePose("table", { x: 3000, y: 200 }, walls, 100, { width: 1400, depth: 800, height: 750 });
+    expect(pose.x).toBe(3000);
+    expect(pose.y).toBe(200);
+    expect(pose.height).toBe(750);
   });
 
   it("still opens a plan that has no furniture", () => {

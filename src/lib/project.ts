@@ -3,6 +3,7 @@ import { findRooms } from "@/lib/rooms";
 import {
   DOOR_DEFAULT,
   LIMITS,
+  MAX_FLOORS,
   WINDOW_DEFAULT,
   type FloorId,
   type FloorPlan,
@@ -19,8 +20,30 @@ export function uid(prefix: string): string {
   return `${prefix}-${raw.slice(0, 8)}`;
 }
 
-export function emptyFloor(level: FloorId): FloorPlan {
-  return { level, storyHeight: 3000, walls: [], openings: [], labels: [], dimensions: [], fixtures: [] };
+export function emptyFloor(level: FloorId, storyHeight = 3000): FloorPlan {
+  return { level, storyHeight, walls: [], openings: [], labels: [], dimensions: [], fixtures: [] };
+}
+
+const FLOOR_DIGITS = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九"];
+
+export function floorLabel(level: number): string {
+  if (!Number.isFinite(level) || level <= 0) return "这层";
+  const n = Math.round(level);
+  if (n < 10) return `${FLOOR_DIGITS[n]}层`;
+  if (n === 10) return "十层";
+  if (n < 20) return `十${FLOOR_DIGITS[n - 10]}层`;
+  if (n === 20) return "二十层";
+  const tens = Math.floor(n / 10);
+  const ones = n % 10;
+  return `${FLOOR_DIGITS[tens]}十${ones ? FLOOR_DIGITS[ones] : ""}层`;
+}
+
+export function floorIsEmpty(floor: FloorPlan): boolean {
+  return floor.walls.length === 0
+    && floor.openings.length === 0
+    && floor.labels.length === 0
+    && floor.dimensions.length === 0
+    && floor.fixtures.length === 0;
 }
 
 export function createEmptyProject(): Project {
@@ -28,16 +51,25 @@ export function createEmptyProject(): Project {
 }
 
 export function floorOf(project: Project, level = project.activeFloor): FloorPlan {
-  return project.floors[level - 1];
+  return project.floors.find((floor) => floor.level === level) ?? project.floors[0];
+}
+
+export function neighborFloor(project: Project): FloorPlan | null {
+  const floors = [...project.floors].sort((a, b) => a.level - b.level);
+  const index = floors.findIndex((floor) => floor.level === project.activeFloor);
+  if (index < 0) return null;
+  return floors[index - 1] ?? floors[index + 1] ?? null;
 }
 
 export function replaceFloor(project: Project, floor: FloorPlan): Project {
-  const floors: [FloorPlan, FloorPlan] = [
-    { ...project.floors[0], walls: project.floors[0].walls, openings: project.floors[0].openings, labels: project.floors[0].labels },
-    { ...project.floors[1], walls: project.floors[1].walls, openings: project.floors[1].openings, labels: project.floors[1].labels },
-  ];
-  floors[floor.level - 1] = floor;
+  const floors = project.floors.some((item) => item.level === floor.level)
+    ? project.floors.map((item) => (item.level === floor.level ? floor : item))
+    : [...project.floors, floor].sort((a, b) => a.level - b.level);
   return { ...project, floors };
+}
+
+export function canAddFloor(project: Project): boolean {
+  return project.floors.length < MAX_FLOORS;
 }
 
 export function wallLength(wall: Wall): number {
