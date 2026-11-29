@@ -81,19 +81,17 @@ export function Toolbar() {
 
   if (collapsed) {
     return (
-      <div className="flex h-full min-h-0 flex-col border-r border-border bg-[#fbf7f1] p-1 pt-1.5">
-        <Button
-          type="button"
-          variant="outline"
-          className="tool-btn tools-reveal bg-white"
-          aria-expanded={false}
-          aria-label="展开工具"
-          onClick={() => setToolsOpen(true)}
-        >
-          <ChevronRight />
-          工具
-        </Button>
-      </div>
+      <Button
+        type="button"
+        variant="outline"
+        className="tool-btn tools-reveal bg-white"
+        aria-expanded={false}
+        aria-label="展开工具"
+        onClick={() => setToolsOpen(true)}
+      >
+        <ChevronRight />
+        工具
+      </Button>
     );
   }
 

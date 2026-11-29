@@ -165,8 +165,31 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
-.app-shell.tools-collapsed {
-  --tool-w: 3.6rem;
+@media (max-width: 767px) {
+  .app-shell.tools-collapsed {
+    --tool-w: 0px;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "top"
+      "stage";
+  }
+
+  .app-shell.tools-collapsed .shell-tools {
+    position: fixed;
+    z-index: 30;
+    top: calc(env(safe-area-inset-top) + 8rem);
+    left: max(0.4rem, env(safe-area-inset-left));
+    width: auto;
+    min-width: 0;
+    height: auto;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    pointer-events: none;
+    overflow: visible;
+  }
 }
 
 .shell-top { grid-area: top; }
@@ -215,8 +238,14 @@ body {
 }
 
 .shell-tools .tool-btn.tools-reveal {
-  min-height: 4.75rem;
+  min-width: 3.25rem;
+  min-height: 3.25rem;
+  width: auto;
+  padding: 0.4rem 0.45rem !important;
   font-size: 0.85rem !important;
+  pointer-events: auto;
+  background: #fffdf8;
+  box-shadow: 0 6px 16px rgba(36, 31, 27, 0.16);
 }
 
 @media (min-width: 768px) {
