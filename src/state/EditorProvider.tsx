@@ -1,0 +1,458 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createExampleProject } from "@/lib/example";
+import { findRooms } from "@/lib/rooms";
+import {
+  changeWallLength,
+  clampOpening,
+  copyFloor,
+  emptyFloor,
+  floorOf,
+  overlaps,
+  renameRoom,
+  replaceFloor,
+  setStoryHeight,
+  withWalls,
+} from "@/lib/project";
+import { emptySettings, loadPersisted, parseProjectFile, savePersisted, serializeProject } from "@/lib/storage";
+import { LIMITS, type FloorId, type FloorPlan, type Mode, type Opening, type Project, type Selection, type Tool } from "@/lib/types";
+import type { HouseViewApi } from "@/lib/view-api";
+import { EditorContext, type ApplyOptions, type ConfirmState, type EditorContextValue } from "@/state/editor-context";
+
+type History = { project: Project; past: Project[]; future: Project[] };
+
+export function EditorProvider({ children }: { children: ReactNode }) {
+  const [boot] = useState(() => loadPersisted() ?? emptySettings());
+  const [history, setHistory] = useState<History>({ project: boot.project, past: [], future: [] });
+  const [tool, setToolState] = useState<Tool>(floorOf(boot.project).walls.length ? "select" : "wall");
+  const [mode, setMode] = useState<Mode>("2d");
+  const [selection, setSelection] = useState<Selection>(null);
+  const [grid, setGrid] = useState(boot.grid);
+  const [ortho, setOrtho] = useState(boot.ortho);
+  const [defaultThickness, setDefaultThicknessState] = useState(boot.defaultThickness);
+  const [showGhost, setShowGhost] = useState(boot.showGhost);
+  const [doorSize, setDoorSize] = useState({ width: 900, height: 2100, sill: 0 });
+  const [windowSize, setWindowSize] = useState({ width: 1500, height: 1500, sill: 900 });
+  const [coachSeen, setCoachSeen] = useState(boot.coachSeen);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const [fitToken, setFitToken] = useState(0);
+  const [confirm, setConfirm] = useState<ConfirmState | null>(null);
+  const [viewFloors, setViewFloors] = useState<"all" | "current">("all");
+  const viewApi = useRef<HouseViewApi | null>(null);
+  const coalesceRef = useRef<{ key: string; at: number } | null>(null);
+  const toastTimer = useRef<number>(0);
+  const project = history.project;
+
+  useEffect(() => {
+    const setHeight = () => {
+      const height = window.visualViewport?.height ?? window.innerHeight;
+      document.documentElement.style.setProperty("--app-h", `${height}px`);
+    };
+    setHeight();
+    window.addEventListener("resize", setHeight);
+    window.visualViewport?.addEventListener("resize", setHeight);
+    return () => {
+      window.removeEventListener("resize", setHeight);
+      window.visualViewport?.removeEventListener("resize", setHeight);
+    };
+  }, []);
+
+  useEffect(() => {
+    savePersisted({ project, grid, ortho, defaultThickness, showGhost, coachSeen });
+  }, [project, grid, ortho, defaultThickness, showGhost, coachSeen]);
+
+  const showToast = useCallback((text: string) => {
+    setToast(text);
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(null), 2800);
+  }, []);
+
+  const writeHistory = useCallback((next: Project, coalesce?: string) => {
+    setHistory((current) => {
+      const now = Date.now();
+      const same = Boolean(coalesce && coalesceRef.current?.key === coalesce && now - coalesceRef.current.at < 800);
+      coalesceRef.current = coalesce ? { key: coalesce, at: now } : null;
+      if (same) return { ...current, project: next, future: [] };
+      return { project: next, past: [...current.past, current.project].slice(-50), future: [] };
+    });
+  }, []);
+
+  const updateActive = useCallback((recipe: (floor: FloorPlan, current: Project) => FloorPlan, options?: ApplyOptions) => {
+    let nextProject: Project | null = null;
+    setHistory((current) => {
+      const floor = recipe(floorOf(current.project), current.project);
+      if (floor === floorOf(current.project)) {
+        nextProject = current.project;
+        return current;
+      }
+      const next = replaceFloor(current.project, floor);
+      nextProject = next;
+      const coalesce = options?.coalesce;
+      const now = Date.now();
+      const same = Boolean(coalesce && coalesceRef.current?.key === coalesce && now - coalesceRef.current.at < 800);
+      coalesceRef.current = coalesce ? { key: coalesce, at: now } : null;
+      if (same) return { ...current, project: next, future: [] };
+      return { project: next, past: [...current.past, current.project].slice(-50), future: [] };
+    });
+    if (!nextProject) return;
+    const saved = nextProject;
+    setSelection((currentSelection) => {
+      const preferred = options?.selection === undefined ? currentSelection : options.selection;
+      return validSelection(saved, preferred);
+    });
+    if (options?.toast) showToast(options.toast);
+  }, [showToast]);
+
+  const applyFloor = useCallback((floor: FloorPlan, options?: ApplyOptions) => {
+    updateActive(() => floor, options);
+  }, [updateActive]);
+
+  const replaceProject = useCallback((next: Project, message?: string) => {
+    writeHistory(next);
+    setSelection(null);
+    setMode("2d");
+    setFitToken((token) => token + 1);
+    if (message) showToast(message);
+  }, [showToast, writeHistory]);
+
+  const undo = useCallback(() => {
+    setHistory((current) => {
+      const previous = current.past[current.past.length - 1];
+      if (!previous) return current;
+      return {
+        project: previous,
+        past: current.past.slice(0, -1),
+        future: [current.project, ...current.future].slice(0, 50),
+      };
+    });
+    setSelection(null);
+    coalesceRef.current = null;
+  }, []);
+
+  const redo = useCallback(() => {
+    setHistory((current) => {
+      const next = current.future[0];
+      if (!next) return current;
+      return {
+        project: next,
+        past: [...current.past, current.project].slice(-50),
+        future: current.future.slice(1),
+      };
+    });
+    setSelection(null);
+    coalesceRef.current = null;
+  }, []);
+
+  const setFloor = useCallback((level: FloorId) => {
+    const target = project.floors[level - 1];
+    setHistory((current) => ({ ...current, project: { ...current.project, activeFloor: level } }));
+    setSelection(null);
+    if (target.walls.length === 0) setToolState("wall");
+  }, [project]);
+
+  const setTool = useCallback((next: Tool) => {
+    setToolState(next);
+    if (next !== "select" && next !== "multi") setSelection(null);
+  }, []);
+
+  const value = useMemo<EditorContextValue>(() => ({
+    project,
+    tool,
+    mode,
+    selection,
+    grid,
+    ortho,
+    defaultThickness,
+    showGhost,
+    doorSize,
+    windowSize,
+    coachSeen,
+    moreOpen,
+    toast,
+    canUndo: history.past.length > 0,
+    canRedo: history.future.length > 0,
+    fitToken,
+    confirm,
+    viewFloors,
+    viewApi,
+    setTool,
+    setMode,
+    setFloor,
+    undo,
+    redo,
+    select: setSelection,
+    toggleWall: (id: string) => {
+      setSelection((current) => {
+        const ids = current?.type === "wall" ? [...current.ids] : [];
+        const index = ids.indexOf(id);
+        if (index >= 0) ids.splice(index, 1);
+        else ids.push(id);
+        return ids.length > 0 ? { type: "wall", ids } : null;
+      });
+    },
+    addWalls: (ids: string[]) => {
+      if (ids.length === 0) return;
+      setSelection((current) => {
+        const next = new Set(current?.type === "wall" ? current.ids : []);
+        for (const id of ids) next.add(id);
+        const list = [...next];
+        return list.length > 0 ? { type: "wall", ids: list } : null;
+      });
+    },
+    applyFloor,
+    replaceProject,
+    nudgeStory: (delta: number) => {
+      updateActive((floor) => setStoryHeight(floor, floor.storyHeight + delta), { coalesce: "story" });
+    },
+    deleteSelection: () => {
+      if (!selection) {
+        showToast("先点一下要删除的墙、门或窗。");
+        return;
+      }
+      if (selection.type === "room") {
+        showToast("房间是墙围出来的。删掉一面墙，房间就会消失。");
+        return;
+      }
+      if (selection.type === "wall") {
+        const ids = new Set(selection.ids);
+        const count = ids.size;
+        updateActive(
+          (floor) => ({
+            ...floor,
+            walls: floor.walls.filter((wall) => !ids.has(wall.id)),
+            openings: floor.openings.filter((opening) => !ids.has(opening.wallId)),
+          }),
+          { selection: null, toast: count > 1 ? `已删除 ${count} 面墙。` : "已删除这面墙。" },
+        );
+        return;
+      }
+      const id = selection.id;
+      updateActive(
+        (floor) => ({ ...floor, openings: floor.openings.filter((opening) => opening.id !== id) }),
+        { selection: null, toast: "已删除。" },
+      );
+    },
+    setRoomName: (key: string, name: string) => {
+      updateActive((floor) => renameRoom(floor, key, name), {
+        coalesce: `room-${key}`,
+        selection: { type: "room", key },
+      });
+    },
+    patchOpening: (id: string, recipe: (opening: Opening) => Partial<Opening>, coalesce: string) => {
+      let blocked = "";
+      updateActive((floor) => {
+        const opening = floor.openings.find((item) => item.id === id);
+        const wall = floor.walls.find((item) => item.id === opening?.wallId);
+        if (!opening || !wall) return floor;
+        const patch = recipe(opening);
+        const fitted = clampOpening(
+          { ...opening, ...patch, id: opening.id, wallId: opening.wallId, kind: opening.kind },
+          wall,
+          floor.storyHeight,
+        );
+        if (!fitted) {
+          blocked = "这个尺寸放不下。";
+          return floor;
+        }
+        if (overlaps(fitted, floor.openings)) {
+          blocked = "和旁边的门窗碰上了。";
+          return floor;
+        }
+        blocked = "";
+        return { ...floor, openings: floor.openings.map((item) => (item.id === id ? fitted : item)) };
+      }, { coalesce, selection: { type: "opening", id } });
+      if (blocked) showToast(blocked);
+    },
+    nudgeWallThickness: (id: string, delta: number) => {
+      updateActive((floor) => ({
+        ...floor,
+        walls: floor.walls.map((wall) => {
+          if (wall.id !== id) return wall;
+          const thickness = Math.min(LIMITS.maxThickness, Math.max(LIMITS.minThickness, wall.thickness + delta));
+          return { ...wall, thickness };
+        }),
+      }), { coalesce: `thick-${id}`, selection: { type: "wall", ids: [id] } });
+    },
+    nudgeWallLength: (id: string, delta: number) => {
+      let blocked = false;
+      updateActive((floor) => {
+        const wall = floor.walls.find((item) => item.id === id);
+        if (!wall) return floor;
+        const moved = changeWallLength(floor.walls, id, Math.hypot(wall.b.x - wall.a.x, wall.b.y - wall.a.y) + delta);
+        if (!moved) {
+          blocked = true;
+          return floor;
+        }
+        blocked = false;
+        return withWalls(floor, moved);
+      }, { coalesce: `len-${id}`, selection: { type: "wall", ids: [id] } });
+      if (blocked) showToast("这面墙不能再缩了。");
+    },
+    setGrid,
+    setOrtho,
+    setDefaultThickness: (thickness: number) => {
+      setDefaultThicknessState(Math.min(LIMITS.maxThickness, Math.max(LIMITS.minThickness, Math.round(thickness))));
+    },
+    applyThicknessToFloor: () => {
+      updateActive((floor) => {
+        if (floor.walls.length === 0) return floor;
+        return { ...floor, walls: floor.walls.map((wall) => ({ ...wall, thickness: defaultThickness })) };
+      }, { toast: "这一层的墙已改成这个厚度。" });
+    },
+    setShowGhost,
+    setOpeningSize: (kind, patch) => {
+      const clampSize = (current: { width: number; height: number; sill: number }) => ({
+        width: Math.min(LIMITS.maxOpeningWidth, Math.max(LIMITS.minOpeningWidth, Math.round(patch.width ?? current.width))),
+        height: Math.min(4000, Math.max(LIMITS.minOpeningHeight, Math.round(patch.height ?? current.height))),
+        sill: Math.min(LIMITS.maxSill, Math.max(0, Math.round(patch.sill ?? current.sill))),
+      });
+      if (kind === "door") setDoorSize(clampSize);
+      else setWindowSize(clampSize);
+    },
+    setMoreOpen,
+    dismissCoach: () => setCoachSeen(true),
+    loadExample: () => {
+      setMoreOpen(false);
+      replaceProject(createExampleProject(), "已放上一栋示例房子，可以改，也可以清空重画。");
+      setToolState("select");
+    },
+    copyActiveFloor: () => {
+      const target: FloorId = project.activeFloor === 1 ? 2 : 1;
+      if (floorOf(project).walls.length === 0) {
+        showToast("这一层还没有墙，没法复制。");
+        return;
+      }
+      const run = () => {
+        let copied = project;
+        setHistory((current) => {
+          const to: FloorId = current.project.activeFloor === 1 ? 2 : 1;
+          const next = copyFloor(current.project, current.project.activeFloor, to);
+          copied = { ...next, activeFloor: to };
+          return { project: copied, past: [...current.past, current.project].slice(-50), future: [] };
+        });
+        setSelection(null);
+        setMoreOpen(false);
+        setFitToken((token) => token + 1);
+        showToast(target === 2 ? "已复制到二层。" : "已复制到一层。");
+      };
+      if (floorOf(project, target).walls.length > 0) {
+        setMoreOpen(false);
+        setConfirm({
+          title: target === 2 ? "覆盖二层？" : "覆盖一层？",
+          body: "另一层现在的墙、门和窗会被换掉。换掉之后还可以点撤销。",
+          confirmLabel: "覆盖",
+          destructive: true,
+          action: run,
+        });
+        return;
+      }
+      run();
+    },
+    clearActiveFloor: () => {
+      setMoreOpen(false);
+      setConfirm({
+        title: project.activeFloor === 1 ? "清空一层？" : "清空二层？",
+        body: "这一层的墙、门窗和房间名都会去掉。点撤销可以找回来。",
+        confirmLabel: "清空",
+        destructive: true,
+        action: () => {
+          updateActive((floor) => emptyFloor(floor.level), { selection: null, toast: "这一层已清空。" });
+          setToolState("wall");
+        },
+      });
+    },
+    clearAll: () => {
+      setMoreOpen(false);
+      setConfirm({
+        title: "整栋都清空？",
+        body: "一层和二层都会去掉。点撤销可以找回来。",
+        confirmLabel: "全部清空",
+        destructive: true,
+        action: () => {
+          setHistory((current) => ({
+            project: { ...current.project, floors: [emptyFloor(1), emptyFloor(2)], activeFloor: 1 },
+            past: [...current.past, current.project].slice(-50),
+            future: [],
+          }));
+          setSelection(null);
+          setMode("2d");
+          setToolState("wall");
+          showToast("已清空，可以重新画。");
+        },
+      });
+    },
+    exportFile: () => {
+      const blob = new Blob([serializeProject(project)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "村居草图.json";
+      link.click();
+      URL.revokeObjectURL(url);
+      showToast("已下载「村居草图.json」，可以发到微信。");
+    },
+    copyShareText: async () => {
+      try {
+        await navigator.clipboard.writeText(serializeProject(project));
+        showToast("已复制图纸。粘贴到微信发给家人，对方再用「粘贴图纸」打开。");
+      } catch {
+        showToast("复制失败，请改用「导出图纸」。");
+      }
+    },
+    importText: (text: string) => {
+      try {
+        const next = parseProjectFile(text);
+        setMoreOpen(false);
+        replaceProject(next, "图纸已打开。");
+        setToolState(floorOf(next).walls.length ? "select" : "wall");
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : "这份文件读不出来。");
+      }
+    },
+    requestFit: () => setFitToken((token) => token + 1),
+    showToast,
+    askConfirm: setConfirm,
+    closeConfirm: () => setConfirm(null),
+    setViewFloors,
+  }), [
+    applyFloor,
+    coachSeen,
+    confirm,
+    defaultThickness,
+    doorSize,
+    windowSize,
+    fitToken,
+    grid,
+    history.future.length,
+    history.past.length,
+    mode,
+    moreOpen,
+    ortho,
+    project,
+    redo,
+    replaceProject,
+    selection,
+    setFloor,
+    setTool,
+    showGhost,
+    showToast,
+    toast,
+    tool,
+    undo,
+    updateActive,
+    viewFloors,
+  ]);
+
+  return <EditorContext.Provider value={value}>{children}</EditorContext.Provider>;
+}
+
+function validSelection(current: Project, selection: Selection): Selection {
+  if (!selection) return null;
+  const floor = floorOf(current);
+  if (selection.type === "wall") {
+    const ids = selection.ids.filter((id) => floor.walls.some((wall) => wall.id === id));
+    return ids.length > 0 ? { type: "wall", ids } : null;
+  }
+  if (selection.type === "opening") return floor.openings.some((opening) => opening.id === selection.id) ? selection : null;
+  return findRooms(floor.walls).some((room) => room.key === selection.key) ? selection : null;
+}

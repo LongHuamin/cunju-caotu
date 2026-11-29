@@ -1,0 +1,264 @@
+import * as THREE from "three";
+import { boundsOfWalls, colorForKey, dist, formatArea, insetPolygon } from "@/lib/geometry";
+import { roomDisplayName } from "@/lib/project";
+import { findRooms } from "@/lib/rooms";
+import { ROOM_COLORS, type FloorPlan, type Opening, type Point, type Project, type Wall } from "@/lib/types";
+
+const M = 0.001;
+const FONT = '"PingFang SC","Noto Sans SC","Microsoft YaHei","WenQuanYi Micro Hei",sans-serif';
+
+export function buildHouse(project: Project, floorsMode: "all" | "current"): THREE.Group {
+  const root = new THREE.Group();
+  const structure = new THREE.Group();
+  structure.name = "structure";
+  const visible = (floorsMode === "current" ? [project.floors[project.activeFloor - 1]] : project.floors)
+    .filter((floor) => floor.walls.length > 0);
+  if (visible.length === 0) return root;
+
+  const bounds = boundsOfWalls(visible.flatMap((floor) => floor.walls), 0);
+  const cx = ((bounds.minX + bounds.maxX) / 2) * M;
+  const cz = ((bounds.minY + bounds.maxY) / 2) * M;
+  const width = (bounds.maxX - bounds.minX) * M + 0.8;
+  const depth = (bounds.maxY - bounds.minY) * M + 0.8;
+
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(Math.max(36, width + 16), Math.max(36, depth + 16)),
+    new THREE.MeshLambertMaterial({ color: "#d5e4d2" }),
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.set(cx, -0.18, cz);
+  root.add(ground);
+
+  const grid = new THREE.GridHelper(Math.max(30, width + 8), 30, "#b7c9b4", "#e7f1e4");
+  grid.position.set(cx, -0.17, cz);
+  root.add(grid);
+
+  const foundation = new THREE.Mesh(
+    new THREE.BoxGeometry(width, 0.12, depth),
+    new THREE.MeshLambertMaterial({ color: "#c4b49f" }),
+  );
+  foundation.position.set(cx, -0.06, cz);
+  structure.add(foundation);
+
+  const upperBase = project.floors[0].storyHeight * M;
+  for (const floor of visible) {
+    addFloor(structure, floor, floor.level === 1 ? 0 : upperBase);
+  }
+  root.add(structure);
+  return root;
+}
+
+function addFloor(root: THREE.Group, floor: FloorPlan, elevation: number) {
+  const rooms = findRooms(floor.walls);
+  const insetBy = averageHalfThickness(floor.walls);
+  for (const room of rooms) {
+    const polygon = insetPolygon(room.polygon, insetBy) ?? room.polygon;
+    addSlab(root, polygon, colorForKey(room.key, ROOM_COLORS), elevation);
+    const name = roomDisplayName(floor.labels, room.polygon) || "未命名";
+    const sprite = makeSprite(name, `约 ${formatArea(room.area)}`);
+    sprite.position.set(room.centroid.x * M, elevation + 0.35, room.centroid.y * M);
+    root.add(sprite);
+  }
+
+  for (const wall of floor.walls) {
+    addWall(root, wall, floor, elevation);
+  }
+
+  const bounds = boundsOfWalls(floor.walls, 0);
+  const tag = makeSprite(floor.level === 1 ? "一层" : "二层");
+  tag.position.set(bounds.minX * M, elevation + floor.storyHeight * M * 0.55, bounds.minY * M - 0.55);
+  root.add(tag);
+}
+
+function addSlab(root: THREE.Group, polygon: Point[], color: string, elevation: number) {
+  if (polygon.length < 3) return;
+  const shape = new THREE.Shape();
+  polygon.forEach((point, index) => {
+    const x = point.x * M;
+    const y = point.y * M;
+    if (index === 0) shape.moveTo(x, y);
+    else shape.lineTo(x, y);
+  });
+  const geometry = new THREE.ExtrudeGeometry(shape, { depth: 0.08, bevelEnabled: false });
+  geometry.rotateX(Math.PI / 2);
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide }));
+  mesh.position.y = elevation - 0.002;
+  root.add(mesh);
+}
+
+function addWall(root: THREE.Group, wall: Wall, floor: FloorPlan, elevation: number) {
+  const length = dist(wall.a, wall.b);
+  if (length < 1) return;
+  const angle = Math.atan2(wall.b.y - wall.a.y, wall.b.x - wall.a.x);
+  const range = solidRange(wall, floor.walls);
+  const group = new THREE.Group();
+  group.position.set(wall.a.x * M, elevation, wall.a.y * M);
+  group.rotation.y = -angle;
+  const horizontal = Math.abs(Math.cos(angle)) >= Math.abs(Math.sin(angle));
+  const material = new THREE.MeshLambertMaterial({ color: horizontal ? "#f7f2e8" : "#e7dccb" });
+  const edgeMaterial = new THREE.LineBasicMaterial({ color: "#cfc3b2" });
+  const openings = floor.openings
+    .filter((opening) => opening.wallId === wall.id)
+    .slice()
+    .sort((a, b) => a.offset - b.offset);
+
+  let cursor = range.u0;
+  const story = floor.storyHeight;
+  const commit = (u0: number, u1: number, y0: number, y1: number) => {
+    if (u1 - u0 < 15 || y1 - y0 < 15) return;
+    const box = new THREE.BoxGeometry((u1 - u0) * M, (y1 - y0) * M, wall.thickness * M);
+    const mesh = new THREE.Mesh(box, material);
+    mesh.position.set(((u0 + u1) / 2) * M, ((y0 + y1) / 2) * M, 0);
+    group.add(mesh);
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(box, 25), edgeMaterial);
+    edges.position.copy(mesh.position);
+    group.add(edges);
+  };
+
+  for (const opening of openings) {
+    const u0 = Math.max(range.u0, opening.offset - opening.width / 2);
+    const u1 = Math.min(range.u1, opening.offset + opening.width / 2);
+    if (u1 - u0 < 20) continue;
+    if (u0 > cursor + 10) commit(cursor, u0, 0, story);
+    if (opening.sill > 15) commit(u0, u1, 0, opening.sill);
+    const head = opening.sill + opening.height;
+    if (story - head > 15) commit(u0, u1, head, story);
+    cursor = Math.max(cursor, u1);
+    if (opening.kind === "door") addDoor(group, opening);
+    else addGlass(group, opening);
+  }
+  if (range.u1 > cursor + 10) commit(cursor, range.u1, 0, story);
+  root.add(group);
+}
+
+function addDoor(group: THREE.Group, opening: Opening) {
+  const width = opening.width * M;
+  const height = opening.height * M;
+  const hingeAtStart = opening.hinge === "a";
+  const hingeU = (hingeAtStart ? opening.offset - opening.width / 2 : opening.offset + opening.width / 2) * M;
+  const pivot = new THREE.Group();
+  pivot.position.set(hingeU, opening.sill * M + height / 2, 0);
+  const hingeSign = hingeAtStart ? 1 : -1;
+  pivot.rotation.y = opening.swing * hingeSign * 0.8;
+  const leaf = new THREE.Mesh(
+    new THREE.BoxGeometry(width * 0.96, height * 0.98, 0.045),
+    new THREE.MeshLambertMaterial({ color: "#a56b43" }),
+  );
+  leaf.position.x = hingeAtStart ? (width * 0.96) / 2 : -(width * 0.96) / 2;
+  pivot.add(leaf);
+  group.add(pivot);
+}
+
+function addGlass(group: THREE.Group, opening: Opening) {
+  const glass = new THREE.Mesh(
+    new THREE.PlaneGeometry(Math.max(0.12, opening.width * M - 0.08), Math.max(0.12, opening.height * M - 0.08)),
+    new THREE.MeshBasicMaterial({
+      color: "#8ebfd4",
+      transparent: true,
+      opacity: 0.45,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+  glass.position.set(opening.offset * M, (opening.sill + opening.height / 2) * M, 0);
+  group.add(glass);
+}
+
+function solidRange(wall: Wall, walls: Wall[]): { u0: number; u1: number } {
+  const length = dist(wall.a, wall.b);
+  const dirx = (wall.b.x - wall.a.x) / length;
+  const diry = (wall.b.y - wall.a.y) / length;
+  const horizontal = Math.abs(dirx) >= Math.abs(diry);
+  let u0 = 0;
+  let u1 = length;
+  for (const end of [0, 1]) {
+    const joint = end === 0 ? wall.a : wall.b;
+    for (const other of walls) {
+      if (other.id === wall.id) continue;
+      if (dist(other.a, joint) > 2 && dist(other.b, joint) > 2) continue;
+      const otherLength = dist(other.a, other.b);
+      if (otherLength < 1) continue;
+      const odx = (other.b.x - other.a.x) / otherLength;
+      const ody = (other.b.y - other.a.y) / otherLength;
+      const cross = Math.abs(dirx * ody - diry * odx);
+      if (cross < 0.25) continue;
+      const otherHorizontal = Math.abs(odx) >= Math.abs(ody);
+      const yields = horizontal !== otherHorizontal ? horizontal && !otherHorizontal : wall.id > other.id;
+      if (!yields) continue;
+      const inset = other.thickness / 2 / cross;
+      if (end === 0) u0 = Math.max(u0, inset);
+      else u1 = Math.min(u1, length - inset);
+    }
+  }
+  if (u1 - u0 < 80) return { u0: 0, u1: length };
+  return { u0, u1 };
+}
+
+function averageHalfThickness(walls: Wall[]): number {
+  if (walls.length === 0) return 120;
+  const total = walls.reduce((sum, wall) => sum + wall.thickness, 0);
+  return total / walls.length / 2;
+}
+
+function makeSprite(title: string, subtitle?: string): THREE.Sprite {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = subtitle ? 180 : 128;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return new THREE.Sprite();
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  roundRect(ctx, 16, 16, canvas.width - 32, canvas.height - 32, 28);
+  ctx.fillStyle = "rgba(255,253,248,0.94)";
+  ctx.fill();
+  ctx.fillStyle = "#241f1b";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = `700 ${subtitle ? 54 : 58}px ${FONT}`;
+  ctx.fillText(title, canvas.width / 2, subtitle ? 72 : canvas.height / 2);
+  if (subtitle) {
+    ctx.font = `500 32px ${FONT}`;
+    ctx.fillStyle = "#6f675f";
+    ctx.fillText(subtitle, canvas.width / 2, 122);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const material = new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: true });
+  const sprite = new THREE.Sprite(material);
+  sprite.scale.set(subtitle ? 2.15 : 1.8, subtitle ? 0.75 : 0.45, 1);
+  sprite.renderOrder = 10;
+  return sprite;
+}
+
+function roundRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  radius: number,
+) {
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + width, y, x + width, y + height, radius);
+  ctx.arcTo(x + width, y + height, x, y + height, radius);
+  ctx.arcTo(x, y + height, x, y, radius);
+  ctx.arcTo(x, y, x + width, y, radius);
+  ctx.closePath();
+}
+
+export function disposeObject(root: THREE.Object3D) {
+  const materials = new Set<THREE.Material>();
+  const geometries = new Set<THREE.BufferGeometry>();
+  root.traverse((object) => {
+    const withGeo = object as THREE.Mesh;
+    if (withGeo.geometry) geometries.add(withGeo.geometry);
+    const material = withGeo.material;
+    if (!material) return;
+    for (const item of Array.isArray(material) ? material : [material]) {
+      materials.add(item);
+      if ("map" in item && item.map instanceof THREE.Texture) item.map.dispose();
+    }
+  });
+  for (const geometry of geometries) geometry.dispose();
+  for (const material of materials) material.dispose();
+}

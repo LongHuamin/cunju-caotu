@@ -1,0 +1,487 @@
+import { colorForKey, formatArea, formatMeters, parallelOffsets, type OffsetDim } from "@/lib/geometry";
+import { roomDisplayName } from "@/lib/project";
+import { ROOM_COLORS, type FloorPlan, type Opening, type Point, type Selection, type Wall } from "@/lib/types";
+import type { SnapKind } from "@/lib/geometry";
+import type { RoomFace } from "@/lib/types";
+
+const FONT = '"PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei","WenQuanYi Micro Hei",sans-serif';
+const PAPER = "#f3eee6";
+const INK = "#2b2724";
+const BRICK = "#a33b24";
+
+export type View = { scale: number; x: number; y: number };
+
+export type PlanDrawInput = {
+  floor: FloorPlan;
+  ghost: Wall[];
+  rooms: RoomFace[];
+  selection: Selection;
+  draft: { a: Point; b: Point; kind: SnapKind } | null;
+  box: { a: Point; b: Point } | null;
+  hover: Point | null;
+  grid: number;
+  view: View;
+};
+
+export function drawPlan(canvas: HTMLCanvasElement, input: PlanDrawInput) {
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  if (width < 2 || height < 2) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+  const bufferW = Math.round(width * dpr);
+  const bufferH = Math.round(height * dpr);
+  if (canvas.width !== bufferW || canvas.height !== bufferH) {
+    canvas.width = bufferW;
+    canvas.height = bufferH;
+  }
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = PAPER;
+  ctx.fillRect(0, 0, width, height);
+
+  const { view } = input;
+  const toScreen = (p: Point) => ({ x: p.x * view.scale + view.x, y: p.y * view.scale + view.y });
+  drawGrid(ctx, width, height, view, input.grid);
+  for (const wall of input.ghost) drawWall(ctx, wall, view, "rgba(35,72,59,0.28)", false);
+  for (const room of input.rooms) drawRoom(ctx, room, input.floor, input.selection, toScreen);
+  for (const wall of input.floor.walls) {
+    const selected = wallIsSelected(input.selection, wall.id);
+    drawWall(ctx, wall, view, selected ? BRICK : INK, selected);
+  }
+  for (const opening of input.floor.openings) {
+    const wall = input.floor.walls.find((item) => item.id === opening.wallId);
+    if (!wall) continue;
+    punchOpening(ctx, wall, opening, view);
+  }
+  for (const opening of input.floor.openings) {
+    const wall = input.floor.walls.find((item) => item.id === opening.wallId);
+    if (!wall) continue;
+    const selected = input.selection?.type === "opening" && input.selection.id === opening.id;
+    drawOpeningSymbol(ctx, wall, opening, view, selected);
+  }
+  for (const wall of input.floor.walls) {
+    drawWallLabel(ctx, wall, view, input.rooms, wallIsSelected(input.selection, wall.id));
+  }
+  if (input.draft) drawDraft(ctx, input.draft, view);
+  const singleId = input.selection?.type === "wall" && input.selection.ids.length === 1 ? input.selection.ids[0] : null;
+  if (singleId && !input.draft) {
+    const wall = input.floor.walls.find((item) => item.id === singleId);
+    if (wall) {
+      drawHandle(ctx, toScreen(wall.a));
+      drawHandle(ctx, toScreen(wall.b));
+    }
+  }
+  if (input.hover) drawHandle(ctx, toScreen(input.hover));
+  const focus = input.draft ?? (singleId ? input.floor.walls.find((item) => item.id === singleId) : null);
+  if (focus) {
+    drawOffsets(ctx, parallelOffsets({ id: "id" in focus ? focus.id : undefined, a: focus.a, b: focus.b }, input.floor.walls), view);
+  }
+  if (input.box) drawBox(ctx, input.box, view);
+  drawScaleBar(ctx, height, view.scale);
+}
+
+function wallIsSelected(selection: Selection, id: string): boolean {
+  return selection?.type === "wall" && selection.ids.includes(id);
+}
+
+function drawGrid(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  view: View,
+  grid: number,
+) {
+  const x0 = (0 - view.x) / view.scale;
+  const y0 = (0 - view.y) / view.scale;
+  const x1 = (width - view.x) / view.scale;
+  const y1 = (height - view.y) / view.scale;
+  const start = (value: number, step: number) => Math.floor(value / step) * step;
+
+  if (grid * view.scale >= 12) {
+    ctx.beginPath();
+    ctx.strokeStyle = "#e6dfd2";
+    ctx.lineWidth = 1;
+    for (let x = start(x0, grid); x <= x1; x += grid) {
+      const sx = x * view.scale + view.x;
+      ctx.moveTo(sx, 0);
+      ctx.lineTo(sx, height);
+    }
+    for (let y = start(y0, grid); y <= y1; y += grid) {
+      const sy = y * view.scale + view.y;
+      ctx.moveTo(0, sy);
+      ctx.lineTo(width, sy);
+    }
+    ctx.stroke();
+  }
+
+  ctx.beginPath();
+  ctx.strokeStyle = "#d2c6b4";
+  ctx.lineWidth = 1.25;
+  for (let x = start(x0, 1000); x <= x1; x += 1000) {
+    const sx = x * view.scale + view.x;
+    ctx.moveTo(sx, 0);
+    ctx.lineTo(sx, height);
+  }
+  for (let y = start(y0, 1000); y <= y1; y += 1000) {
+    const sy = y * view.scale + view.y;
+    ctx.moveTo(0, sy);
+    ctx.lineTo(width, sy);
+  }
+  ctx.stroke();
+
+  ctx.font = `500 11px ${FONT}`;
+  ctx.fillStyle = "#8a8178";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  const labelStep = 1000 * view.scale >= 42 ? 1000 : 2000;
+  for (let x = start(x0, labelStep); x <= x1; x += labelStep) {
+    const sx = x * view.scale + view.x;
+    if (sx < 72 || sx > width - 16) continue;
+    ctx.fillText(formatMeters(x), sx + 3, 6);
+  }
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  for (let y = start(y0, labelStep); y <= y1; y += labelStep) {
+    const sy = y * view.scale + view.y;
+    if (sy < 22 || sy > height - 28) continue;
+    ctx.fillText(formatMeters(y), 6, sy);
+  }
+}
+
+function drawRoom(
+  ctx: CanvasRenderingContext2D,
+  room: RoomFace,
+  floor: FloorPlan,
+  selection: Selection,
+  toScreen: (p: Point) => Point,
+) {
+  ctx.beginPath();
+  room.polygon.forEach((point, index) => {
+    const screen = toScreen(point);
+    if (index === 0) ctx.moveTo(screen.x, screen.y);
+    else ctx.lineTo(screen.x, screen.y);
+  });
+  ctx.closePath();
+  ctx.fillStyle = colorForKey(room.key, ROOM_COLORS);
+  ctx.globalAlpha = 0.78;
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  const selected = selection?.type === "room" && selection.key === room.key;
+  if (selected) {
+    ctx.strokeStyle = BRICK;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([6, 4]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  const center = toScreen(room.centroid);
+  const name = roomDisplayName(floor.labels, room.polygon) || "未命名";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = `700 15px ${FONT}`;
+  ctx.fillStyle = name === "未命名" ? "#8a8178" : INK;
+  ctx.fillText(name, center.x, center.y - 8);
+  ctx.font = `500 12px ${FONT}`;
+  ctx.fillStyle = "#6f675f";
+  ctx.fillText(`约 ${formatArea(room.area)}`, center.x, center.y + 10);
+}
+
+function drawWall(ctx: CanvasRenderingContext2D, wall: Wall, view: View, color: string, selected: boolean) {
+  const a = { x: wall.a.x * view.scale + view.x, y: wall.a.y * view.scale + view.y };
+  const b = { x: wall.b.x * view.scale + view.x, y: wall.b.y * view.scale + view.y };
+  ctx.beginPath();
+  ctx.moveTo(a.x, a.y);
+  ctx.lineTo(b.x, b.y);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = Math.max(selected ? 3 : 2, wall.thickness * view.scale);
+  ctx.lineCap = "square";
+  ctx.stroke();
+}
+
+function punchOpening(ctx: CanvasRenderingContext2D, wall: Wall, opening: Opening, view: View) {
+  const quad = openingQuad(wall, opening, 2 / view.scale);
+  ctx.beginPath();
+  quad.forEach((point, index) => {
+    const x = point.x * view.scale + view.x;
+    const y = point.y * view.scale + view.y;
+    if (index === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  });
+  ctx.closePath();
+  ctx.fillStyle = PAPER;
+  ctx.fill();
+}
+
+function drawOpeningSymbol(
+  ctx: CanvasRenderingContext2D,
+  wall: Wall,
+  opening: Opening,
+  view: View,
+  selected: boolean,
+) {
+  const length = Math.hypot(wall.b.x - wall.a.x, wall.b.y - wall.a.y);
+  if (length < 1) return;
+  const dir = { x: (wall.b.x - wall.a.x) / length, y: (wall.b.y - wall.a.y) / length };
+  const left = { x: dir.y, y: -dir.x };
+  const center = {
+    x: wall.a.x + dir.x * opening.offset,
+    y: wall.a.y + dir.y * opening.offset,
+  };
+  const color = opening.kind === "door" ? "#8a4b32" : "#2c6484";
+  ctx.strokeStyle = selected ? BRICK : color;
+  ctx.lineWidth = selected ? 2.4 : 1.6;
+  ctx.lineCap = "butt";
+
+  if (opening.kind === "window") {
+    const inset = wall.thickness * 0.22;
+    for (const sign of [-1, 1]) {
+      const a = {
+        x: center.x - dir.x * opening.width / 2 + left.x * inset * sign,
+        y: center.y - dir.y * opening.width / 2 + left.y * inset * sign,
+      };
+      const b = {
+        x: center.x + dir.x * opening.width / 2 + left.x * inset * sign,
+        y: center.y + dir.y * opening.width / 2 + left.y * inset * sign,
+      };
+      line(ctx, a, b, view);
+    }
+  } else {
+    const normal = opening.swing === 1 ? left : { x: -left.x, y: -left.y };
+    const hingeU = opening.hinge === "a" ? opening.offset - opening.width / 2 : opening.offset + opening.width / 2;
+    const hinge = { x: wall.a.x + dir.x * hingeU, y: wall.a.y + dir.y * hingeU };
+    const along = opening.hinge === "a" ? dir : { x: -dir.x, y: -dir.y };
+    const closed = { x: hinge.x + along.x * opening.width, y: hinge.y + along.y * opening.width };
+    const open = { x: hinge.x + normal.x * opening.width, y: hinge.y + normal.y * opening.width };
+    line(ctx, hinge, open, view);
+    const hs = { x: hinge.x * view.scale + view.x, y: hinge.y * view.scale + view.y };
+    const a0 = Math.atan2((closed.y - hinge.y) * view.scale, (closed.x - hinge.x) * view.scale);
+    const a1 = Math.atan2((open.y - hinge.y) * view.scale, (open.x - hinge.x) * view.scale);
+    let delta = a1 - a0;
+    while (delta > Math.PI) delta -= Math.PI * 2;
+    while (delta < -Math.PI) delta += Math.PI * 2;
+    ctx.beginPath();
+    ctx.arc(hs.x, hs.y, opening.width * view.scale, a0, a0 + delta, delta < 0);
+    ctx.stroke();
+  }
+
+  if (selected) {
+    const quad = openingQuad(wall, opening, 0);
+    ctx.beginPath();
+    quad.forEach((point, index) => {
+      const x = point.x * view.scale + view.x;
+      const y = point.y * view.scale + view.y;
+      if (index === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.closePath();
+    ctx.strokeStyle = BRICK;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    const label = {
+      x: center.x * view.scale + view.x + left.x * (wall.thickness * view.scale * 0.5 + 16),
+      y: center.y * view.scale + view.y + left.y * (wall.thickness * view.scale * 0.5 + 16),
+    };
+    paintText(ctx, formatMeters(opening.width), label.x, label.y, Math.atan2(dir.y, dir.x), BRICK, 12);
+  }
+}
+
+function drawWallLabel(ctx: CanvasRenderingContext2D, wall: Wall, view: View, rooms: RoomFace[], force: boolean) {
+  const dx = wall.b.x - wall.a.x;
+  const dy = wall.b.y - wall.a.y;
+  const length = Math.hypot(dx, dy);
+  if (!force && length * view.scale < 42) return;
+  const mid = { x: (wall.a.x + wall.b.x) / 2, y: (wall.a.y + wall.b.y) / 2 };
+  const nx = dy / length;
+  const ny = -dx / length;
+  const pad = wall.thickness / 2 + 22 / view.scale;
+  const plus = { x: (mid.x + nx * pad) * view.scale + view.x, y: (mid.y + ny * pad) * view.scale + view.y };
+  const minus = { x: (mid.x - nx * pad) * view.scale + view.x, y: (mid.y - ny * pad) * view.scale + view.y };
+  const centers = rooms.map((room) => ({
+    x: room.centroid.x * view.scale + view.x,
+    y: room.centroid.y * view.scale + view.y,
+  }));
+  const clearance = (point: { x: number; y: number }) => {
+    if (centers.length === 0) return 999;
+    return Math.min(...centers.map((center) => Math.hypot(center.x - point.x, center.y - point.y)));
+  };
+  const spot = clearance(plus) >= clearance(minus) ? plus : minus;
+  if (!force && clearance(spot) < 34) return;
+  paintText(ctx, formatMeters(length), spot.x, spot.y, Math.atan2(dy, dx), INK, 13);
+}
+
+function drawDraft(
+  ctx: CanvasRenderingContext2D,
+  draft: { a: Point; b: Point; kind: SnapKind },
+  view: View,
+) {
+  const length = Math.hypot(draft.b.x - draft.a.x, draft.b.y - draft.a.y);
+  const a = { x: draft.a.x * view.scale + view.x, y: draft.a.y * view.scale + view.y };
+  const b = { x: draft.b.x * view.scale + view.x, y: draft.b.y * view.scale + view.y };
+  ctx.beginPath();
+  ctx.moveTo(a.x, a.y);
+  ctx.lineTo(b.x, b.y);
+  ctx.strokeStyle = length < 200 ? "#b08979" : BRICK;
+  ctx.lineWidth = Math.max(3, 240 * view.scale);
+  ctx.lineCap = "square";
+  ctx.stroke();
+  drawHandle(ctx, a);
+  if (draft.kind === "endpoint") {
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, 18, 0, Math.PI * 2);
+    ctx.strokeStyle = BRICK;
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(b.x - 11, b.y);
+    ctx.lineTo(b.x + 11, b.y);
+    ctx.moveTo(b.x, b.y - 11);
+    ctx.lineTo(b.x, b.y + 11);
+    ctx.stroke();
+    paintText(ctx, "端点", b.x, b.y - 28, 0, BRICK, 13);
+  } else if (draft.kind === "wall") {
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, 14, 0, Math.PI * 2);
+    ctx.strokeStyle = BRICK;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+  drawHandle(ctx, b);
+  if (length >= 40) {
+    paintText(ctx, length < 200 ? "太短" : formatMeters(length), (a.x + b.x) / 2, (a.y + b.y) / 2 - 18, 0, BRICK, 16);
+  }
+}
+
+function drawOffsets(ctx: CanvasRenderingContext2D, dims: OffsetDim[], view: View) {
+  for (const dim of dims) {
+    const a = { x: dim.from.x * view.scale + view.x, y: dim.from.y * view.scale + view.y };
+    const b = { x: dim.to.x * view.scale + view.x, y: dim.to.y * view.scale + view.y };
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const span = Math.hypot(dx, dy) || 1;
+    const ux = dx / span;
+    const uy = dy / span;
+    const px = -uy;
+    const py = ux;
+    ctx.save();
+    ctx.strokeStyle = "#1d6a78";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(a.x - ux * 7, a.y - uy * 7);
+    ctx.lineTo(b.x + ux * 7, b.y + uy * 7);
+    ctx.moveTo(a.x - px * 5, a.y - py * 5);
+    ctx.lineTo(a.x + px * 5, a.y + py * 5);
+    ctx.moveTo(b.x - px * 5, b.y - py * 5);
+    ctx.lineTo(b.x + px * 5, b.y + py * 5);
+    ctx.stroke();
+    ctx.restore();
+    paintText(ctx, formatMeters(dim.distance), (a.x + b.x) / 2 + px * 11, (a.y + b.y) / 2 + py * 11, Math.atan2(dy, dx), "#1d6a78", 14);
+  }
+}
+
+function drawBox(ctx: CanvasRenderingContext2D, box: { a: Point; b: Point }, view: View) {
+  const a = { x: box.a.x * view.scale + view.x, y: box.a.y * view.scale + view.y };
+  const b = { x: box.b.x * view.scale + view.x, y: box.b.y * view.scale + view.y };
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  ctx.save();
+  ctx.fillStyle = "rgba(163,59,36,0.12)";
+  ctx.strokeStyle = BRICK;
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([6, 4]);
+  ctx.fillRect(x, y, Math.abs(b.x - a.x), Math.abs(b.y - a.y));
+  ctx.strokeRect(x, y, Math.abs(b.x - a.x), Math.abs(b.y - a.y));
+  ctx.restore();
+}
+
+function drawHandle(ctx: CanvasRenderingContext2D, point: Point) {
+  ctx.beginPath();
+  ctx.arc(point.x, point.y, 13, 0, Math.PI * 2);
+  ctx.fillStyle = "#fffdf8";
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = BRICK;
+  ctx.stroke();
+}
+
+function drawScaleBar(ctx: CanvasRenderingContext2D, height: number, scale: number) {
+  const choices = [500, 1000, 2000, 5000];
+  let chosen = 1000;
+  let best = Infinity;
+  for (const choice of choices) {
+    const px = choice * scale;
+    const score = Math.abs(px - 96);
+    if (px >= 48 && px <= 180 && score < best) {
+      best = score;
+      chosen = choice;
+    }
+  }
+  const bar = chosen * scale;
+  const x = 16;
+  const y = height - 18;
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x + bar, y);
+  ctx.moveTo(x, y - 5);
+  ctx.lineTo(x, y + 1);
+  ctx.moveTo(x + bar, y - 5);
+  ctx.lineTo(x + bar, y + 1);
+  ctx.stroke();
+  ctx.font = `600 11px ${FONT}`;
+  ctx.fillStyle = INK;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "bottom";
+  ctx.fillText(formatMeters(chosen), x, y - 6);
+}
+
+function openingQuad(wall: Wall, opening: Opening, pad: number): Point[] {
+  const length = Math.hypot(wall.b.x - wall.a.x, wall.b.y - wall.a.y);
+  const dir = { x: (wall.b.x - wall.a.x) / length, y: (wall.b.y - wall.a.y) / length };
+  const normal = { x: -dir.y, y: dir.x };
+  const half = wall.thickness / 2 + pad;
+  const u0 = opening.offset - opening.width / 2;
+  const u1 = opening.offset + opening.width / 2;
+  const p0 = { x: wall.a.x + dir.x * u0, y: wall.a.y + dir.y * u0 };
+  const p1 = { x: wall.a.x + dir.x * u1, y: wall.a.y + dir.y * u1 };
+  return [
+    { x: p0.x + normal.x * half, y: p0.y + normal.y * half },
+    { x: p1.x + normal.x * half, y: p1.y + normal.y * half },
+    { x: p1.x - normal.x * half, y: p1.y - normal.y * half },
+    { x: p0.x - normal.x * half, y: p0.y - normal.y * half },
+  ];
+}
+
+function line(ctx: CanvasRenderingContext2D, a: Point, b: Point, view: View) {
+  ctx.beginPath();
+  ctx.moveTo(a.x * view.scale + view.x, a.y * view.scale + view.y);
+  ctx.lineTo(b.x * view.scale + view.x, b.y * view.scale + view.y);
+  ctx.stroke();
+}
+
+function paintText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  angle: number,
+  color: string,
+  size: number,
+) {
+  let rot = angle;
+  if (rot > Math.PI / 2 || rot < -Math.PI / 2) rot += Math.PI;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.font = `700 ${size}px ${FONT}`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = "rgba(243,238,230,0.94)";
+  ctx.strokeText(text, 0, 0);
+  ctx.fillStyle = color;
+  ctx.fillText(text, 0, 0);
+  ctx.restore();
+}
