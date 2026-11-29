@@ -18,6 +18,7 @@ export type PlanDrawInput = {
   selection: Selection;
   draft: { a: Point; b: Point; kind: SnapKind } | null;
   box: { a: Point; b: Point } | null;
+  hover: Point | null;
   grid: number;
   view: View;
 };
@@ -59,7 +60,9 @@ export function drawPlan(canvas: HTMLCanvasElement, input: PlanDrawInput) {
     const selected = input.selection?.type === "opening" && input.selection.id === opening.id;
     drawOpeningSymbol(ctx, wall, opening, view, selected);
   }
-  for (const wall of input.floor.walls) drawWallLabel(ctx, wall, view, input.rooms);
+  for (const wall of input.floor.walls) {
+    drawWallLabel(ctx, wall, view, input.rooms, wallIsSelected(input.selection, wall.id));
+  }
   if (input.draft) drawDraft(ctx, input.draft, view);
   const singleId = input.selection?.type === "wall" && input.selection.ids.length === 1 ? input.selection.ids[0] : null;
   if (singleId && !input.draft) {
@@ -69,6 +72,7 @@ export function drawPlan(canvas: HTMLCanvasElement, input: PlanDrawInput) {
       drawHandle(ctx, toScreen(wall.b));
     }
   }
+  if (input.hover) drawHandle(ctx, toScreen(input.hover));
   const focus = input.draft ?? (singleId ? input.floor.walls.find((item) => item.id === singleId) : null);
   if (focus) {
     drawOffsets(ctx, parallelOffsets({ id: "id" in focus ? focus.id : undefined, a: focus.a, b: focus.b }, input.floor.walls), view);
@@ -283,11 +287,11 @@ function drawOpeningSymbol(
   }
 }
 
-function drawWallLabel(ctx: CanvasRenderingContext2D, wall: Wall, view: View, rooms: RoomFace[]) {
+function drawWallLabel(ctx: CanvasRenderingContext2D, wall: Wall, view: View, rooms: RoomFace[], force: boolean) {
   const dx = wall.b.x - wall.a.x;
   const dy = wall.b.y - wall.a.y;
   const length = Math.hypot(dx, dy);
-  if (length * view.scale < 42) return;
+  if (!force && length * view.scale < 42) return;
   const mid = { x: (wall.a.x + wall.b.x) / 2, y: (wall.a.y + wall.b.y) / 2 };
   const nx = dy / length;
   const ny = -dx / length;
@@ -303,7 +307,7 @@ function drawWallLabel(ctx: CanvasRenderingContext2D, wall: Wall, view: View, ro
     return Math.min(...centers.map((center) => Math.hypot(center.x - point.x, center.y - point.y)));
   };
   const spot = clearance(plus) >= clearance(minus) ? plus : minus;
-  if (clearance(spot) < 34) return;
+  if (!force && clearance(spot) < 34) return;
   paintText(ctx, formatMeters(length), spot.x, spot.y, Math.atan2(dy, dx), INK, 13);
 }
 
@@ -393,10 +397,10 @@ function drawBox(ctx: CanvasRenderingContext2D, box: { a: Point; b: Point }, vie
 
 function drawHandle(ctx: CanvasRenderingContext2D, point: Point) {
   ctx.beginPath();
-  ctx.arc(point.x, point.y, 8, 0, Math.PI * 2);
+  ctx.arc(point.x, point.y, 13, 0, Math.PI * 2);
   ctx.fillStyle = "#fffdf8";
   ctx.fill();
-  ctx.lineWidth = 2.5;
+  ctx.lineWidth = 3;
   ctx.strokeStyle = BRICK;
   ctx.stroke();
 }

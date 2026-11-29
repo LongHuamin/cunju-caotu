@@ -30,6 +30,8 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   const [ortho, setOrtho] = useState(boot.ortho);
   const [defaultThickness, setDefaultThicknessState] = useState(boot.defaultThickness);
   const [showGhost, setShowGhost] = useState(boot.showGhost);
+  const [doorSize, setDoorSize] = useState({ width: 900, height: 2100, sill: 0 });
+  const [windowSize, setWindowSize] = useState({ width: 1500, height: 1500, sill: 900 });
   const [coachSeen, setCoachSeen] = useState(boot.coachSeen);
   const [moreOpen, setMoreOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -162,6 +164,8 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     ortho,
     defaultThickness,
     showGhost,
+    doorSize,
+    windowSize,
     coachSeen,
     moreOpen,
     toast,
@@ -296,6 +300,15 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       }, { toast: "这一层的墙已改成这个厚度。" });
     },
     setShowGhost,
+    setOpeningSize: (kind, patch) => {
+      const clampSize = (current: { width: number; height: number; sill: number }) => ({
+        width: Math.min(LIMITS.maxOpeningWidth, Math.max(LIMITS.minOpeningWidth, Math.round(patch.width ?? current.width))),
+        height: Math.min(4000, Math.max(LIMITS.minOpeningHeight, Math.round(patch.height ?? current.height))),
+        sill: Math.min(LIMITS.maxSill, Math.max(0, Math.round(patch.sill ?? current.sill))),
+      });
+      if (kind === "door") setDoorSize(clampSize);
+      else setWindowSize(clampSize);
+    },
     setMoreOpen,
     dismissCoach: () => setCoachSeen(true),
     loadExample: () => {
@@ -406,6 +419,8 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     coachSeen,
     confirm,
     defaultThickness,
+    doorSize,
+    windowSize,
     fitToken,
     grid,
     history.future.length,

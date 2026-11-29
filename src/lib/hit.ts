@@ -30,7 +30,7 @@ export function hitTest(
   options?: { vertices?: boolean },
 ): Hit | null {
   const vertices = options?.vertices !== false;
-  const vertexTol = Math.min(280, Math.max(120, 14 / Math.max(scale, 0.0001)));
+  const vertexTol = Math.max(200, Math.min(900, 28 / Math.max(scale, 0.0001)));
   if (vertices) {
     let bestVertex: { point: Point; wallId: string; d: number } | null = null;
     for (const wall of floor.walls) {

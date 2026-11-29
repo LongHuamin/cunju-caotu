@@ -1,6 +1,8 @@
 import { createContext, useContext, type MutableRefObject } from "react";
 import type { HouseViewApi } from "@/lib/view-api";
-import type { FloorId, FloorPlan, Mode, Opening, Project, Selection, Tool } from "@/lib/types";
+import type { FloorId, FloorPlan, Mode, Opening, OpeningKind, Project, Selection, Tool } from "@/lib/types";
+
+export type OpeningSize = { width: number; height: number; sill: number };
 
 export type ConfirmState = {
   title: string;
@@ -25,6 +27,8 @@ export type EditorContextValue = {
   ortho: boolean;
   defaultThickness: number;
   showGhost: boolean;
+  doorSize: OpeningSize;
+  windowSize: OpeningSize;
   coachSeen: boolean;
   moreOpen: boolean;
   toast: string | null;
@@ -55,6 +59,7 @@ export type EditorContextValue = {
   setDefaultThickness: (thickness: number) => void;
   applyThicknessToFloor: () => void;
   setShowGhost: (show: boolean) => void;
+  setOpeningSize: (kind: OpeningKind, patch: Partial<OpeningSize>) => void;
   setMoreOpen: (open: boolean) => void;
   dismissCoach: () => void;
   loadExample: () => void;

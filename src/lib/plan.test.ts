@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createExampleProject } from "@/lib/example";
 import { formatMeters, insetPolygon, parallelOffsets, signedArea, snapPointer } from "@/lib/geometry";
-import { changeWallLength, translateWall, wallLength } from "@/lib/project";
+import { changeWallLength, moveVertex, translateWall, wallLength } from "@/lib/project";
 import { findRooms } from "@/lib/rooms";
 import type { Wall } from "@/lib/types";
 
@@ -142,6 +142,15 @@ describe("rooms", () => {
 });
 
 describe("edits keep a rectangular house square", () => {
+  it("keeps walls joined when a shared corner is dragged", () => {
+    const next = moveVertex(rect(), { x: 4000, y: 0 }, { x: 5200, y: 0 });
+    const byId = Object.fromEntries(next.map((wall) => [wall.id, wall]));
+    expect(byId.s.b).toEqual({ x: 5200, y: 0 });
+    expect(byId.e.a).toEqual({ x: 5200, y: 0 });
+    expect(byId.e.b).toEqual({ x: 4000, y: 3000 });
+    expect(wallLength(byId.s)).toBeCloseTo(5200, 0);
+  });
+
   it("lengthens one side by sliding the connected end wall", () => {
     const next = changeWallLength(rect(), "s", 5000);
     expect(next).not.toBeNull();

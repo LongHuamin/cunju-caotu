@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { Inspector } from "@/components/Inspector";
-import { MoreSheet } from "@/components/MoreSheet";
+import { MoreFlyout } from "@/components/MoreSheet";
 import { PlanCanvas } from "@/components/PlanCanvas";
 import { Toolbar } from "@/components/Toolbar";
 import { TopBar } from "@/components/TopBar";
@@ -47,6 +47,7 @@ export function AppShell() {
       </div>
       <main className="shell-stage relative min-h-0 flex-1">
         {editor.mode === "2d" ? <PlanCanvas /> : <View3D />}
+        <MoreFlyout />
         {editor.toast ? (
           <div className="pointer-events-none absolute inset-x-3 top-3 z-20 flex justify-center md:top-4">
             <div className="rounded-full bg-[#241f1b] px-4 py-2 text-sm font-medium text-white shadow-lg">{editor.toast}</div>
@@ -56,10 +57,9 @@ export function AppShell() {
       <aside className="shell-side max-h-[42vh] overflow-y-auto border-t border-border bg-card empty:hidden md:max-h-none md:border-t-0 md:border-l">
         <Inspector />
       </aside>
-      <div className="shell-tools">
+      <div className="shell-tools min-h-0">
         <Toolbar />
       </div>
-      <MoreSheet />
       <Dialog open={Boolean(editor.confirm)} onOpenChange={(open) => { if (!open) editor.closeConfirm(); }}>
         <DialogContent>
           <DialogHeader>

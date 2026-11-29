@@ -152,28 +152,71 @@ body {
 }
 
 .app-shell {
+  --tool-w: 5.4rem;
   height: 100%;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: var(--tool-w) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas:
+    "top top"
+    "tools stage";
   user-select: none;
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
 
+.shell-top { grid-area: top; }
+.shell-tools { grid-area: tools; min-height: 0; }
+.shell-stage { grid-area: stage; min-height: 0; }
+.shell-side {
+  grid-area: stage;
+  align-self: end;
+  z-index: 15;
+  max-height: 46%;
+}
+
 @media (min-width: 768px) {
   .app-shell {
-    display: grid;
-    grid-template-columns: 118px minmax(0, 1fr) 300px;
-    grid-template-rows: auto minmax(0, 1fr);
+    --tool-w: 7.4rem;
+    grid-template-columns: var(--tool-w) minmax(0, 1fr) 300px;
     grid-template-areas:
       "top top top"
       "tools stage side";
   }
 
-  .shell-top { grid-area: top; }
-  .shell-tools { grid-area: tools; min-height: 0; overflow: auto; }
-  .shell-stage { grid-area: stage; min-height: 0; }
-  .shell-side { grid-area: side; min-height: 0; overflow: auto; }
+  .shell-side {
+    grid-area: side;
+    align-self: stretch;
+    z-index: auto;
+    max-height: none;
+    overflow: auto;
+  }
+}
+
+.shell-tools .step-btn {
+  width: 2rem !important;
+  height: 2rem !important;
+  font-size: 1.05rem !important;
+}
+
+.shell-tools .tool-btn {
+  flex-direction: column;
+  height: auto !important;
+  min-height: 2.85rem;
+  padding: 0.28rem 0.15rem !important;
+  font-size: 0.75rem !important;
+  line-height: 1.1;
+  gap: 0.1rem;
+}
+
+@media (min-width: 768px) {
+  .shell-tools .tool-btn {
+    flex-direction: row;
+    min-height: 3.15rem;
+    height: 3.15rem !important;
+    font-size: 0.95rem !important;
+    padding-inline: 0.45rem !important;
+  }
 }
 
 .app-shell input,

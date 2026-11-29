@@ -1,28 +1,63 @@
-import { useRef } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { formatMeters } from "@/lib/geometry";
 import { LIMITS } from "@/lib/types";
 import { useEditor } from "@/state/editor-context";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Stepper } from "@/components/Stepper";
 
-export function MoreSheet() {
+let moreCloseTimer = 0;
+
+export function cancelMoreClose() {
+  window.clearTimeout(moreCloseTimer);
+}
+
+export function scheduleMoreClose(close: () => void, finePointer: boolean) {
+  if (!finePointer) return;
+  cancelMoreClose();
+  moreCloseTimer = window.setTimeout(close, 280);
+}
+
+export function useFinePointer() {
+  const [fine, setFine] = useState(() => window.matchMedia("(hover: hover) and (pointer: fine)").matches);
+  useEffect(() => {
+    const media = window.matchMedia("(hover: hover) and (pointer: fine)");
+    const onChange = () => setFine(media.matches);
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, []);
+  return fine;
+}
+
+export function MoreFlyout() {
   const editor = useEditor();
+  const fine = useFinePointer();
   const fileRef = useRef<HTMLInputElement>(null);
   const other = editor.project.activeFloor === 1 ? "二层" : "一层";
+  if (!editor.moreOpen) {
+    return (
+      <input
+        ref={fileRef}
+        type="file"
+        accept="application/json,.json"
+        className="hidden"
+        onChange={(event) => void readImport(event, editor.importText)}
+      />
+    );
+  }
   return (
-    <Dialog open={editor.moreOpen} onOpenChange={editor.setMoreOpen}>
-      <DialogContent className="top-auto bottom-0 max-h-[86dvh] w-full max-w-none translate-y-0 overflow-y-auto rounded-t-3xl rounded-b-none p-4 sm:top-1/2 sm:bottom-auto sm:max-w-md sm:translate-y-[-50%] sm:rounded-3xl">
-        <DialogHeader>
-          <DialogTitle className="text-lg">更多</DialogTitle>
-          <DialogDescription>尺寸在屏幕上用米显示，里面按毫米算。刷新后图纸还在。</DialogDescription>
-        </DialogHeader>
+    <>
+      {fine ? null : (
+        <button type="button" className="absolute inset-0 z-20 bg-black/20" aria-label="关闭更多" onClick={() => editor.setMoreOpen(false)} />
+      )}
+      <aside
+        className="more-flyout absolute top-0 bottom-0 left-0 z-30 flex w-[min(20rem,85%)] flex-col overflow-y-auto border-r border-border bg-[#fffdf8] p-4 shadow-[8px_0_24px_rgba(36,31,27,0.08)]"
+        onPointerEnter={() => cancelMoreClose()}
+        onPointerLeave={() => scheduleMoreClose(() => editor.setMoreOpen(false), fine)}
+      >
+        <div className="mb-3">
+          <h2 className="text-lg font-bold">更多</h2>
+          <p className="mt-1 text-sm text-muted-foreground">尺寸在屏幕上用米显示，里面按毫米算。刷新后图纸还在。</p>
+        </div>
         <div className="space-y-4 text-sm">
           <div className="flex items-center justify-between gap-3 rounded-2xl bg-muted px-3 py-2">
             <div>
@@ -78,22 +113,24 @@ export function MoreSheet() {
           <p className="text-xs leading-5 text-muted-foreground">
             导出的文件可以发到家庭微信群。另一台手机打开这个网页，点「导入图纸」或「粘贴图纸」就能接着看。不需要注册。
           </p>
-          <input
-            ref={fileRef}
-            type="file"
-            accept="application/json,.json"
-            className="hidden"
-            onChange={async (event) => {
-              const file = event.target.files?.[0];
-              event.target.value = "";
-              if (!file) return;
-              editor.importText(await file.text());
-            }}
-          />
         </div>
-      </DialogContent>
-    </Dialog>
+      </aside>
+      <input
+        ref={fileRef}
+        type="file"
+        accept="application/json,.json"
+        className="hidden"
+        onChange={(event) => void readImport(event, editor.importText)}
+      />
+    </>
   );
+}
+
+async function readImport(event: ChangeEvent<HTMLInputElement>, importText: (text: string) => void) {
+  const file = event.target.files?.[0];
+  event.target.value = "";
+  if (!file) return;
+  importText(await file.text());
 }
 
 async function pasteProject(importText: (text: string) => void, showToast: (text: string) => void) {

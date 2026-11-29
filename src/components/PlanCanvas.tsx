@@ -27,6 +27,7 @@ export function PlanCanvas() {
   const dragRef = useRef<Drag | null>(null);
   const draftRef = useRef<{ a: Point; b: Point; kind: SnapKind } | null>(null);
   const boxRef = useRef<{ a: Point; b: Point } | null>(null);
+  const hoverRef = useRef<Point | null>(null);
   const snapKindRef = useRef<SnapKind | null>(null);
   const previewRef = useRef<FloorPlan | null>(null);
   const editorRef = useRef(editor);
@@ -46,6 +47,7 @@ export function PlanCanvas() {
       selection: current.selection,
       draft: draftRef.current,
       box: boxRef.current,
+      hover: hoverRef.current,
       grid: current.grid,
       view: viewRef.current,
     });
@@ -169,8 +171,29 @@ export function PlanCanvas() {
     };
   };
 
+  const updateHover = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    const current = editorRef.current;
+    if (current.tool !== "select" || current.mode !== "2d") {
+      if (hoverRef.current) {
+        hoverRef.current = null;
+        redraw();
+      }
+      return;
+    }
+    const floor = floorOf(current.project);
+    const hit = hitTest(worldFromEvent(event), floor, findRooms(floor.walls), viewRef.current.scale, { vertices: true });
+    const next = hit?.type === "vertex" ? hit.point : null;
+    const prev = hoverRef.current;
+    if ((prev && next && prev.x === next.x && prev.y === next.y) || (!prev && !next)) return;
+    hoverRef.current = next;
+    redraw();
+  };
+
   const onPointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!pointers.current.has(event.pointerId)) return;
+    if (!pointers.current.has(event.pointerId)) {
+      updateHover(event);
+      return;
+    }
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (pointers.current.size >= 2) {
       movePinch();
@@ -224,6 +247,8 @@ export function PlanCanvas() {
       }
       if (current.tool === "select" && hit?.type === "vertex") {
         dragRef.current = { kind: "vertex", pointerId: drag.pointerId, from: hit.point, snapshot: floor };
+        current.select({ type: "wall", ids: [hit.wallId] });
+        hoverRef.current = null;
       } else if (current.tool === "select" && hit?.type === "opening") {
         dragRef.current = { kind: "opening", pointerId: drag.pointerId, openingId: hit.id, snapshot: floor };
       } else if (current.tool === "select" && hit?.type === "wall") {
@@ -255,11 +280,11 @@ export function PlanCanvas() {
         current.grid,
         viewRef.current.scale,
         drag.snapshot.walls.map((wall) => ({ a: wall.a, b: wall.b })),
-        null,
+        current.ortho ? drag.from : null,
         drag.from,
       );
       const moved = moveVertex(drag.snapshot.walls, drag.from, snapped.point);
-      previewRef.current = moved ? withWalls(drag.snapshot, moved) : drag.snapshot;
+      previewRef.current = withWalls(drag.snapshot, moved);
       redraw();
       return;
     }
@@ -336,7 +361,13 @@ export function PlanCanvas() {
       if (current.tool === "door" || current.tool === "window") {
         if (hit?.type === "opening") current.select({ type: "opening", id: hit.id });
         else if (hit?.type === "wall") {
-          const result = placeOpening(floor, hit.id, hit.offset, current.tool);
+          const result = placeOpening(
+            floor,
+            hit.id,
+            hit.offset,
+            current.tool,
+            current.tool === "door" ? current.doorSize : current.windowSize,
+          );
           if (typeof result === "string") current.showToast(result);
           else {
             current.applyFloor(result.floor, { selection: { type: "opening", id: result.id } });

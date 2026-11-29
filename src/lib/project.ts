@@ -75,6 +75,7 @@ export function placeOpening(
   wallId: string,
   offset: number,
   kind: OpeningKind,
+  size?: { width: number; height: number; sill: number },
 ): { floor: FloorPlan; id: string } | string {
   const wall = floor.walls.find((item) => item.id === wallId);
   if (!wall) return "请点在墙身上。";
@@ -84,9 +85,9 @@ export function placeOpening(
     wallId,
     kind,
     offset,
-    width: preset.width,
-    height: Math.min(preset.height, floor.storyHeight - LIMITS.headGap),
-    sill: kind === "door" ? 0 : preset.sill,
+    width: size?.width ?? preset.width,
+    height: Math.min(size?.height ?? preset.height, floor.storyHeight - LIMITS.headGap),
+    sill: size?.sill ?? (kind === "door" ? 0 : preset.sill),
     swing: 1,
     hinge: "a",
   };
@@ -181,14 +182,29 @@ export function translateWall(walls: Wall[], wallId: string, shift: Point): Wall
   return moved;
 }
 
-export function moveVertex(walls: Wall[], from: Point, to: Point): Wall[] | null {
-  const moved = walls.map((wall) => ({
-    ...wall,
-    a: near(wall.a, from) ? { ...to } : { ...wall.a },
-    b: near(wall.b, from) ? { ...to } : { ...wall.b },
-  }));
-  if (moved.some((wall) => dist(wall.a, wall.b) < LIMITS.minWall)) return null;
-  return moved;
+export function moveVertex(walls: Wall[], from: Point, to: Point): Wall[] {
+  const apply = (target: Point) =>
+    walls.map((wall) => ({
+      ...wall,
+      a: near(wall.a, from) ? { ...target } : { ...wall.a },
+      b: near(wall.b, from) ? { ...target } : { ...wall.b },
+    }));
+  const fits = (next: Wall[]) => next.every((wall) => dist(wall.a, wall.b) >= LIMITS.minWall - 0.5);
+  if (fits(apply(to))) return apply(to);
+  let low = 0;
+  let high = 1;
+  let best = from;
+  for (let step = 0; step < 14; step += 1) {
+    const t = (low + high) / 2;
+    const target = { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t };
+    if (fits(apply(target))) {
+      best = target;
+      low = t;
+    } else {
+      high = t;
+    }
+  }
+  return apply(best);
 }
 
 export function changeWallLength(walls: Wall[], wallId: string, newLength: number): Wall[] | null {
