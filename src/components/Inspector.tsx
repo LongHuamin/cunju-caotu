@@ -51,6 +51,35 @@ export function Inspector() {
     );
   }
 
+  if (selection.type === "balcony" && selection.ids.length === 1) {
+    const balcony = floor.balconies.find((item) => item.id === selection.ids[0]);
+    if (!balcony) return null;
+    return (
+      <section className="space-y-3 p-3">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold">阳台</h2>
+            <p className="text-xs text-muted-foreground">贴着外墙拖出挑出的距离。栏杆大约 1100 毫米，可以改。</p>
+          </div>
+          <Button type="button" variant="destructive" onClick={editor.deleteSelection}>删除</Button>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <MmField label="进深" value={balcony.depth} onCommit={(mm) => editor.patchBalcony(balcony.id, { depth: mm })} />
+          <MmField label="栏杆" value={balcony.railing} onCommit={(mm) => editor.patchBalcony(balcony.id, { railing: mm })} />
+        </div>
+      </section>
+    );
+  }
+
+  if (selection.type === "balcony") {
+    return (
+      <section className="space-y-3 p-3">
+        <h2 className="text-base font-bold">已选 {selection.ids.length} 个阳台</h2>
+        <Button type="button" variant="destructive" className="h-11 w-full font-bold" onClick={editor.deleteSelection}>删除</Button>
+      </section>
+    );
+  }
+
   if (selection.type === "fixture" && selection.ids.length === 1) {
     const fixture = floor.fixtures.find((item) => item.id === selection.ids[0]);
     if (!fixture) return null;
@@ -92,10 +121,11 @@ export function Inspector() {
     const dimIds = selection.type === "dimension" ? selection.ids : selection.dimensions;
     const wallCount = selection.type === "group" ? selection.walls.length : 0;
     const fixtureCount = selection.type === "group" ? selection.fixtures.length : 0;
+    const balconyCount = selection.type === "group" ? selection.balconies.length : 0;
     const dims = floor.dimensions.filter((item) => dimIds.includes(item.id));
     const length = dims.reduce((sum, item) => sum + Math.hypot(item.b.x - item.a.x, item.b.y - item.a.y), 0);
     const title = selection.type === "group"
-      ? `已选 ${wallCount} 面墙、${dims.length} 条尺寸、${fixtureCount} 件家具`
+      ? `已选 ${wallCount} 面墙、${dims.length} 条尺寸、${fixtureCount} 件家具、${balconyCount} 个阳台`
       : dims.length > 1
         ? `已选 ${dims.length} 条尺寸`
         : `尺寸 · ${formatMeters(length)}`;

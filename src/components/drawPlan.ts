@@ -1,7 +1,8 @@
+import { balconyOpenEdges, balconyQuad } from "@/lib/balcony";
 import { fixtureAxes, rotateHandlePoint } from "@/lib/fixtures";
 import { colorForKey, dimensionDisplay, formatArea, formatMeters, parallelOffsets, wallSpans, type OffsetDim } from "@/lib/geometry";
 import { roomDisplayName } from "@/lib/project";
-import { FIXTURE_LABEL, ROOM_COLORS, type Fixture, type FloorPlan, type Opening, type Point, type Selection, type Wall } from "@/lib/types";
+import { FIXTURE_LABEL, ROOM_COLORS, type Balcony, type Fixture, type FloorPlan, type Opening, type Point, type Selection, type Wall } from "@/lib/types";
 import type { SnapKind } from "@/lib/geometry";
 import type { RoomFace } from "@/lib/types";
 
@@ -24,6 +25,7 @@ export type PlanDrawInput = {
   cursor: { point: Point; kind: SnapKind } | null;
   snapMark: boolean;
   fixtureGhost: Omit<Fixture, "id"> | null;
+  balconyGhost: Omit<Balcony, "id"> | null;
   grid: number;
   view: View;
 };
@@ -77,6 +79,10 @@ export function drawPlan(canvas: HTMLCanvasElement, input: PlanDrawInput) {
       drawWallLabel(ctx, { ...wall, a: span.a, b: span.b }, view, side, force, INK);
     }
   }
+  for (const balcony of input.floor.balconies ?? []) {
+    drawBalcony(ctx, balcony, view, balconyIsSelected(input.selection, balcony.id), input.floor.walls, false);
+  }
+  if (input.balconyGhost) drawBalcony(ctx, { ...input.balconyGhost, id: "ghost" }, view, false, input.floor.walls, true);
   for (const fixture of input.floor.fixtures ?? []) {
     drawFixture(ctx, fixture, view, fixtureIsSelected(input.selection, fixture.id), false);
   }
@@ -202,6 +208,53 @@ function drawWardrobeSymbol(ctx: CanvasRenderingContext2D, width: number, depth:
   ctx.moveTo(0, -depth / 2 + 4);
   ctx.lineTo(0, depth / 2 - 7);
   ctx.stroke();
+}
+
+function balconyIsSelected(selection: Selection, id: string): boolean {
+  if (selection?.type === "balcony") return selection.ids.includes(id);
+  if (selection?.type === "group") return selection.balconies.includes(id);
+  return false;
+}
+
+function drawBalcony(
+  ctx: CanvasRenderingContext2D,
+  balcony: Balcony,
+  view: View,
+  selected: boolean,
+  walls: Wall[],
+  ghost: boolean,
+) {
+  const quad = balconyQuad(balcony).map((point) => ({ x: point.x * view.scale + view.x, y: point.y * view.scale + view.y }));
+  ctx.save();
+  ctx.globalAlpha = ghost ? 0.55 : 0.9;
+  ctx.beginPath();
+  quad.forEach((point, index) => {
+    if (index === 0) ctx.moveTo(point.x, point.y);
+    else ctx.lineTo(point.x, point.y);
+  });
+  ctx.closePath();
+  ctx.fillStyle = "#d5ebe4";
+  ctx.fill();
+  ctx.strokeStyle = selected ? BRICK : "#1d6a78";
+  ctx.lineWidth = selected ? 2.5 : 1.5;
+  ctx.setLineDash([7, 4]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  for (const [a, b] of balconyOpenEdges(balcony, walls)) {
+    ctx.beginPath();
+    ctx.moveTo(a.x * view.scale + view.x, a.y * view.scale + view.y);
+    ctx.lineTo(b.x * view.scale + view.x, b.y * view.scale + view.y);
+    ctx.strokeStyle = "#241f1b";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+  const mid = quad.reduce((sum, point) => ({ x: sum.x + point.x / quad.length, y: sum.y + point.y / quad.length }), { x: 0, y: 0 });
+  ctx.fillStyle = "#1d4e59";
+  ctx.font = `700 13px ${FONT}`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("阳台", mid.x, mid.y);
+  ctx.restore();
 }
 
 function fixtureFill(kind: Fixture["kind"]): string {

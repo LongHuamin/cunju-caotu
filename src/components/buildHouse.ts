@@ -1,8 +1,9 @@
 import * as THREE from "three";
-import { boundsOfWalls, colorForKey, dist, formatArea, formatMeters, insetPolygon, wallSpans } from "@/lib/geometry";
+import { balconyOpenEdges, balconyQuad } from "@/lib/balcony";
+import { boundsOfWalls, colorForKey, dist, formatArea, formatMeters, insetPolygon, projectPoint, wallSpans } from "@/lib/geometry";
 import { floorLabel, roomDisplayName } from "@/lib/project";
 import { findRooms } from "@/lib/rooms";
-import { ROOM_COLORS, type Fixture, type FloorPlan, type Opening, type Point, type Project, type Wall } from "@/lib/types";
+import { ROOM_COLORS, type Balcony, type Fixture, type FloorPlan, type Opening, type Point, type Project, type Wall } from "@/lib/types";
 
 const M = 0.001;
 const FONT = '"PingFang SC","Noto Sans SC","Microsoft YaHei","WenQuanYi Micro Hei",sans-serif';
@@ -61,6 +62,7 @@ export function buildHouse(project: Project, floorsMode: "all" | "current"): THR
 
 function addFloor(root: THREE.Group, floor: FloorPlan, elevation: number) {
   const rooms = findRooms(floor.walls);
+  if (floor.level > 1) addStoryBelt(root, floor, rooms, elevation);
   const insetBy = averageHalfThickness(floor.walls);
   const brick = brickMaterial();
   for (const room of rooms) {
@@ -71,6 +73,9 @@ function addFloor(root: THREE.Group, floor: FloorPlan, elevation: number) {
   for (const wall of floor.walls) {
     addWall(root, wall, floor, elevation, brick);
   }
+  for (const balcony of floor.balconies ?? []) {
+    addBalconyMesh(root, balcony, floor.walls, elevation);
+  }
   for (const fixture of floor.fixtures ?? []) {
     addFixture(root, fixture, floor.storyHeight, elevation);
   }
@@ -80,6 +85,124 @@ function addFloor(root: THREE.Group, floor: FloorPlan, elevation: number) {
   const tag = makeSprite(floorLabel(floor.level));
   tag.position.set(bounds.minX * M, elevation + floor.storyHeight * M * 0.55, bounds.minY * M - 0.55);
   root.add(tag);
+}
+
+function addStoryBelt(root: THREE.Group, floor: FloorPlan, rooms: ReturnType<typeof findRooms>, elevation: number) {
+  const bounds = boundsOfWalls(floor.walls, 0);
+  const center = { x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2 };
+  const material = new THREE.MeshLambertMaterial({ color: "#efe6d6" });
+  const plate = new THREE.MeshLambertMaterial({ color: "#e7dccb" });
+  for (const edge of exteriorSegments(floor.walls, rooms, center)) {
+    const dx = edge.b.x - edge.a.x;
+    const dy = edge.b.y - edge.a.y;
+    const length = Math.hypot(dx, dy) || 1;
+    let nx = -dy / length;
+    let ny = dx / length;
+    const mid = { x: (edge.a.x + edge.b.x) / 2, y: (edge.a.y + edge.b.y) / 2 };
+    if (nx * (center.x - mid.x) + ny * (center.y - mid.y) > 0) {
+      nx = -nx;
+      ny = -ny;
+    }
+    const inner = edge.thickness / 2 - 30;
+    const outer = edge.thickness / 2 + 150;
+    const overhang = 160;
+    const at = (along: number, offset: number) => ({
+      x: edge.a.x + (dx / length) * along + nx * offset,
+      y: edge.a.y + (dy / length) * along + ny * offset,
+    });
+    addPlanExtrude(root, [at(-overhang, inner), at(length + overhang, inner), at(length + overhang, outer), at(-overhang, outer)], material, elevation, 0.18);
+  }
+  for (const room of rooms) {
+    addPlanExtrude(root, room.polygon, plate, elevation, 0.12);
+  }
+}
+
+function exteriorSegments(
+  walls: Wall[],
+  rooms: ReturnType<typeof findRooms>,
+  center: Point,
+): { a: Point; b: Point; thickness: number }[] {
+  if (rooms.length === 0) {
+    const bounds = boundsOfWalls(walls, 0);
+    const thickness = walls[0]?.thickness ?? 240;
+    return [
+      { a: { x: bounds.minX, y: bounds.minY }, b: { x: bounds.maxX, y: bounds.minY }, thickness },
+      { a: { x: bounds.maxX, y: bounds.minY }, b: { x: bounds.maxX, y: bounds.maxY }, thickness },
+      { a: { x: bounds.maxX, y: bounds.maxY }, b: { x: bounds.minX, y: bounds.maxY }, thickness },
+      { a: { x: bounds.minX, y: bounds.maxY }, b: { x: bounds.minX, y: bounds.minY }, thickness },
+    ];
+  }
+  const counts = new Map<string, { a: Point; b: Point; count: number }>();
+  for (const room of rooms) {
+    for (let index = 0; index < room.polygon.length; index += 1) {
+      const a = room.polygon[index];
+      const b = room.polygon[(index + 1) % room.polygon.length];
+      const left = `${Math.round(a.x)},${Math.round(a.y)}`;
+      const right = `${Math.round(b.x)},${Math.round(b.y)}`;
+      const key = left < right ? `${left}|${right}` : `${right}|${left}`;
+      const existing = counts.get(key);
+      if (existing) existing.count += 1;
+      else counts.set(key, { a, b, count: 1 });
+    }
+  }
+  const segments: { a: Point; b: Point; thickness: number }[] = [];
+  for (const edge of counts.values()) {
+    if (edge.count !== 1 || dist(edge.a, edge.b) < 80) continue;
+    segments.push({ ...edge, thickness: thicknessNear(edge.a, edge.b, walls, center) });
+  }
+  return segments;
+}
+
+function thicknessNear(a: Point, b: Point, walls: Wall[], _center: Point): number {
+  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  let best = 240;
+  let bestDistance = 400;
+  for (const wall of walls) {
+    const projected = projectPoint(mid, wall.a, wall.b);
+    if (projected.t < -0.05 || projected.t > 1.05 || projected.dist >= bestDistance) continue;
+    bestDistance = projected.dist;
+    best = wall.thickness;
+  }
+  return best;
+}
+
+function addPlanExtrude(
+  root: THREE.Group,
+  polygon: Point[],
+  material: THREE.Material,
+  elevation: number,
+  thick: number,
+) {
+  if (polygon.length < 3) return;
+  const shape = new THREE.Shape();
+  polygon.forEach((point, index) => {
+    const x = point.x * M;
+    const y = point.y * M;
+    if (index === 0) shape.moveTo(x, y);
+    else shape.lineTo(x, y);
+  });
+  const geometry = new THREE.ExtrudeGeometry(shape, { depth: thick, bevelEnabled: false });
+  geometry.rotateX(Math.PI / 2);
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.y = elevation;
+  root.add(mesh);
+}
+
+function addBalconyMesh(root: THREE.Group, balcony: Balcony, walls: Wall[], elevation: number) {
+  const concrete = new THREE.MeshLambertMaterial({ color: "#e7dcc8" });
+  const metal = new THREE.MeshStandardMaterial({ color: "#d9dde2", roughness: 0.45, metalness: 0.15 });
+  addPlanExtrude(root, balconyQuad(balcony), concrete, elevation, 0.14);
+  const rail = Math.max(0.6, balcony.railing * M);
+  for (const [a, b] of balconyOpenEdges(balcony, walls)) {
+    const length = dist(a, b) * M;
+    if (length < 0.05) continue;
+    const box = new THREE.Mesh(new THREE.BoxGeometry(length, rail, 0.045), metal);
+    const group = new THREE.Group();
+    group.position.set(((a.x + b.x) / 2) * M, elevation + rail / 2, ((a.y + b.y) / 2) * M);
+    group.rotation.y = -Math.atan2(b.y - a.y, b.x - a.x);
+    group.add(box);
+    root.add(group);
+  }
 }
 
 function addSlab(root: THREE.Group, polygon: Point[], color: string, elevation: number) {

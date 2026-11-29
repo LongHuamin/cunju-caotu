@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { drawPlan, type View } from "@/components/drawPlan";
 import { boundsOfWalls, formatMeters, roundPoint, snapDimensionPoint, snapPlanPoint, snapPointer, snapValue, snapWallShift, type SnapKind } from "@/lib/geometry";
+import { balconyDraft } from "@/lib/balcony";
 import { angleFromHandle, fixturePose, isFixtureKind } from "@/lib/fixtures";
 import { FIXTURE_LABEL } from "@/lib/types";
-import { addSelectable, dimensionsInRect, fixturesInRect, hitDimension, hitTest, nearRotateHandle, toggleSelectable, wallsInRect } from "@/lib/hit";
+import { addSelectable, balconiesInRect, dimensionsInRect, fixturesInRect, hitDimension, hitTest, nearRotateHandle, toggleSelectable, wallsInRect } from "@/lib/hit";
 import { addWall, clampOpening, floorLabel, floorOf, moveVertex, neighborFloor, overlaps, placeOpening, translateWall, uid, withWalls } from "@/lib/project";
-import type { Fixture, FixtureKind } from "@/lib/types";
+import type { Balcony, Fixture, FixtureKind } from "@/lib/types";
 import { findRooms } from "@/lib/rooms";
 import type { FloorPlan, Point } from "@/lib/types";
 import { useEditor } from "@/state/editor-context";
@@ -20,6 +21,8 @@ type Drag =
   | { kind: "box"; pointerId: number; anchor: Point; current: Point; hit: ReturnType<typeof hitTest>; dimId: string | null }
   | { kind: "measure"; pointerId: number; origin: Point; moved: boolean; finishing: boolean }
   | { kind: "place"; pointerId: number; placeKind: FixtureKind }
+  | { kind: "balcony"; pointerId: number; start: Point }
+  | { kind: "shiftBalcony"; pointerId: number; id: string; origin: Point; snapshot: FloorPlan }
   | { kind: "fixture"; pointerId: number; id: string; origin: Point; snapshot: FloorPlan }
   | { kind: "spin"; pointerId: number; id: string; snapshot: FloorPlan }
   | { kind: "pending"; pointerId: number; x: number; y: number; world: Point; hit: ReturnType<typeof hitTest>; dimId: string | null };
@@ -35,6 +38,7 @@ export function PlanCanvas() {
   const draftRef = useRef<{ a: Point; b: Point; kind: SnapKind } | null>(null);
   const measureRef = useRef<{ a: Point; b: Point; kind: SnapKind } | null>(null);
   const fixtureGhostRef = useRef<Omit<Fixture, "id"> | null>(null);
+  const balconyGhostRef = useRef<Omit<Balcony, "id"> | null>(null);
   const measureAnchorRef = useRef<Point | null>(null);
   const epochSeen = useRef(editor.toolEpoch);
   const [measureStep, setMeasureStep] = useState<1 | 2>(1);
@@ -68,6 +72,7 @@ export function PlanCanvas() {
       cursor: cursorRef.current,
       snapMark: current.tool === "dimension",
       fixtureGhost: fixtureGhostRef.current,
+      balconyGhost: balconyGhostRef.current,
       grid: current.grid,
       view: viewRef.current,
     });
@@ -238,6 +243,16 @@ export function PlanCanvas() {
       redraw();
       return;
     }
+    if (current.tool === "balcony") {
+      if (floor.level < 2) {
+        current.showToast("阳台用在二层及以上。");
+        return;
+      }
+      dragRef.current = { kind: "balcony", pointerId: event.pointerId, start: world };
+      balconyGhostRef.current = null;
+      redraw();
+      return;
+    }
     if (isFixtureKind(current.tool)) {
       const pose = fixturePose(current.tool, world, floor.walls, current.grid, current.fixtureSize[current.tool]);
       fixtureGhostRef.current = { kind: current.tool, ...pose };
@@ -365,6 +380,12 @@ export function PlanCanvas() {
       return;
     }
 
+    if (drag.kind === "balcony") {
+      balconyGhostRef.current = balconyDraft(drag.start, world, floor.walls);
+      redraw();
+      return;
+    }
+
     if (drag.kind === "place") {
       const pose = fixturePose(drag.placeKind, world, floor.walls, current.grid, current.fixtureSize[drag.placeKind]);
       fixtureGhostRef.current = { kind: drag.placeKind, ...pose };
@@ -406,7 +427,10 @@ export function PlanCanvas() {
         dragRef.current = { kind: "pan", pointerId: drag.pointerId, x: event.clientX, y: event.clientY };
         return;
       }
-      if (current.tool === "select" && hit?.type === "fixture") {
+      if (current.tool === "select" && hit?.type === "balcony") {
+        dragRef.current = { kind: "shiftBalcony", pointerId: drag.pointerId, id: hit.id, origin: drag.world, snapshot: floor };
+        current.select({ type: "balcony", ids: [hit.id] });
+      } else if (current.tool === "select" && hit?.type === "fixture") {
         dragRef.current = { kind: "fixture", pointerId: drag.pointerId, id: hit.id, origin: drag.world, snapshot: floor };
         current.select({ type: "fixture", ids: [hit.id] });
         hoverRef.current = null;
@@ -454,6 +478,21 @@ export function PlanCanvas() {
       cursorRef.current = snapped.kind === "endpoint" ? snapped : null;
       const moved = moveVertex(drag.snapshot.walls, drag.from, snapped.point, drag.wallId);
       previewRef.current = withWalls(drag.snapshot, moved);
+      redraw();
+      return;
+    }
+
+    if (drag.kind === "shiftBalcony") {
+      const item = drag.snapshot.balconies.find((balcony) => balcony.id === drag.id);
+      if (!item) return;
+      const dx = world.x - drag.origin.x;
+      const dy = world.y - drag.origin.y;
+      previewRef.current = {
+        ...drag.snapshot,
+        balconies: drag.snapshot.balconies.map((balcony) => balcony.id === item.id
+          ? { ...balcony, a: { x: item.a.x + dx, y: item.a.y + dy }, b: { x: item.b.x + dx, y: item.b.y + dy } }
+          : balcony),
+      };
       redraw();
       return;
     }
@@ -545,6 +584,22 @@ export function PlanCanvas() {
       return;
     }
 
+    if (drag.kind === "balcony") {
+      const draft = balconyGhostRef.current;
+      balconyGhostRef.current = null;
+      if (draft) {
+        const id = uid("bal");
+        current.applyFloor(
+          { ...floor, balconies: [...(floor.balconies ?? []), { ...draft, id }] },
+          { selection: { type: "balcony", ids: [id] }, toast: "已放下阳台。" },
+        );
+        current.setTool("select");
+        navigator.vibrate?.(8);
+      }
+      redraw();
+      return;
+    }
+
     if (drag.kind === "place") {
       const ghost = fixtureGhostRef.current;
       fixtureGhostRef.current = null;
@@ -583,7 +638,8 @@ export function PlanCanvas() {
       boxRef.current = null;
       const moved = Math.hypot(drag.current.x - drag.anchor.x, drag.current.y - drag.anchor.y) * viewRef.current.scale;
       if (moved < 28) {
-        if (drag.hit?.type === "fixture") current.select(toggleSelectable(current.selection, "fixture", drag.hit.id));
+        if (drag.hit?.type === "balcony") current.select(toggleSelectable(current.selection, "balcony", drag.hit.id));
+        else if (drag.hit?.type === "fixture") current.select(toggleSelectable(current.selection, "fixture", drag.hit.id));
         else if (drag.dimId) current.select(toggleSelectable(current.selection, "dimension", drag.dimId));
         else {
           const wallId = drag.hit?.type === "wall" ? drag.hit.id : drag.hit?.type === "vertex" ? drag.hit.wallId : null;
@@ -593,7 +649,10 @@ export function PlanCanvas() {
         const ids = wallsInRect(floor.walls, drag.anchor, drag.current);
         const dimIds = dimensionsInRect(floor.dimensions, drag.anchor, drag.current, viewRef.current.scale);
         const fixtureIds = fixturesInRect(floor.fixtures, drag.anchor, drag.current);
-        if (ids.length > 0 || dimIds.length > 0 || fixtureIds.length > 0) current.select(addSelectable(current.selection, ids, dimIds, fixtureIds));
+        const balconyIds = balconiesInRect(floor.balconies ?? [], drag.anchor, drag.current);
+        if (ids.length > 0 || dimIds.length > 0 || fixtureIds.length > 0 || balconyIds.length > 0) {
+          current.select(addSelectable(current.selection, ids, dimIds, fixtureIds, balconyIds));
+        }
       }
       redraw();
       return;
@@ -602,12 +661,18 @@ export function PlanCanvas() {
     if (drag.kind === "pending") {
       const hit = drag.hit;
       if (current.tool === "multi") {
-        if (hit?.type === "fixture") current.select(toggleSelectable(current.selection, "fixture", hit.id));
+        if (hit?.type === "balcony") current.select(toggleSelectable(current.selection, "balcony", hit.id));
+        else if (hit?.type === "fixture") current.select(toggleSelectable(current.selection, "fixture", hit.id));
         else if (drag.dimId) current.select(toggleSelectable(current.selection, "dimension", drag.dimId));
         else {
           const wallId = hit?.type === "wall" ? hit.id : hit?.type === "vertex" ? hit.wallId : null;
           if (wallId) current.select(toggleSelectable(current.selection, "wall", wallId));
         }
+        redraw();
+        return;
+      }
+      if (hit?.type === "balcony" && current.tool === "select") {
+        current.select({ type: "balcony", ids: [hit.id] });
         redraw();
         return;
       }
@@ -646,7 +711,7 @@ export function PlanCanvas() {
       return;
     }
 
-    if (drag.kind === "wall" || drag.kind === "vertex" || drag.kind === "opening" || drag.kind === "fixture" || drag.kind === "spin") {
+    if (drag.kind === "wall" || drag.kind === "vertex" || drag.kind === "opening" || drag.kind === "fixture" || drag.kind === "spin" || drag.kind === "shiftBalcony") {
       const preview = previewRef.current;
       previewRef.current = null;
       if (preview && JSON.stringify(preview) !== JSON.stringify(drag.snapshot)) {
@@ -656,7 +721,9 @@ export function PlanCanvas() {
             ? { type: "wall" as const, ids: [drag.wallId] }
             : drag.kind === "fixture" || drag.kind === "spin"
               ? { type: "fixture" as const, ids: [drag.id] }
-              : current.selection;
+              : drag.kind === "shiftBalcony"
+                ? { type: "balcony" as const, ids: [drag.id] }
+                : current.selection;
         current.applyFloor(preview, { selection: keep });
       }
       redraw();
@@ -668,6 +735,7 @@ export function PlanCanvas() {
     if (pts.length < 2) return;
     draftRef.current = null;
     fixtureGhostRef.current = null;
+    balconyGhostRef.current = null;
     measureRef.current = null;
     measureAnchorRef.current = null;
     setMeasureStep(1);
@@ -729,6 +797,7 @@ export function PlanCanvas() {
     measureAnchorRef.current = null;
     measureRef.current = null;
     fixtureGhostRef.current = null;
+    balconyGhostRef.current = null;
     cursorRef.current = null;
     if (measureStep !== 1) setMeasureStep(1);
   }
@@ -775,6 +844,14 @@ export function PlanCanvas() {
           <div className="pointer-events-none absolute inset-x-3 top-16 flex justify-center">
             <div className="rounded-full bg-white/95 px-3 py-2 text-sm font-medium shadow-sm ring-1 ring-black/5">
               {measureStep === 2 ? "再点第二个点，长度会跟着移动" : "点第一个点。会吸到墙角、交点和墙上"}
+            </div>
+          </div>
+        ) : null}
+
+        {editor.tool === "balcony" ? (
+          <div className="pointer-events-none absolute inset-x-3 top-16 flex justify-center">
+            <div className="rounded-full bg-white/95 px-3 py-2 text-sm font-medium shadow-sm ring-1 ring-black/5">
+              贴着外墙按住，向外拖出阳台
             </div>
           </div>
         ) : null}

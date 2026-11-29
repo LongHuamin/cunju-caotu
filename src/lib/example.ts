@@ -91,6 +91,7 @@ export function createExampleProject(): Project {
     ],
     dimensions: [],
     fixtures: [],
+    balconies: [],
   };
 
   const upperWalls = [
@@ -124,6 +125,7 @@ export function createExampleProject(): Project {
     ],
     dimensions: [],
     fixtures: [],
+    balconies: [],
   };
 
   return replaceFloor(replaceFloor({ ...createEmptyProject(), activeFloor: 1 }, ground), upper);

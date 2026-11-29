@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createExampleProject } from "@/lib/example";
 import { buildingAreaMm2 } from "@/lib/building-area";
+import { balconyDraft } from "@/lib/balcony";
 import { fixturePose, pointInFixture } from "@/lib/fixtures";
 import { formatMeters, insetPolygon, parallelOffsets, signedArea, snapAxisToParallel, snapDimensionPoint, snapPlanPoint, snapPointer, snapWallShift, wallSpans } from "@/lib/geometry";
 import { parseProjectFile } from "@/lib/storage";
@@ -222,6 +223,7 @@ describe("edits keep a rectangular house square", () => {
       labels: [],
       dimensions: [],
       fixtures: [],
+      balconies: [],
     };
     const hit = hitTest({ x: 4030, y: 20 }, floor, [], 0.05, { vertices: true, preferWallId: "e" });
     expect(hit).toEqual({ type: "vertex", point: { x: 4000, y: 0 }, wallId: "e" });
@@ -351,6 +353,15 @@ describe("fixtures", () => {
     const pose = fixturePose("cabinet", { x: 3000, y: 200 }, walls, 100, { width: 1800, depth: 600, height: 2400 });
     expect(pose.y).toBeGreaterThan(100);
     expect(pose.height).toBe(2400);
+  });
+
+  it("projects a balcony out from the wall you drag away from", () => {
+    const walls = [{ id: "s", a: { x: 0, y: 0 }, b: { x: 8000, y: 0 }, thickness: 240 }];
+    const draft = balconyDraft({ x: 2000, y: 40 }, { x: 5000, y: 1200 }, walls);
+    expect(draft).not.toBeNull();
+    expect(draft!.depth).toBeGreaterThanOrEqual(500);
+    expect(Math.round(draft!.a.y)).toBe(0);
+    expect(draft!.side).toBe(1);
   });
 
   it("leaves a table on the grid instead of sticking it to a wall", () => {

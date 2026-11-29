@@ -1,7 +1,7 @@
 import { createContext, useContext, type MutableRefObject } from "react";
 import type { HouseViewApi } from "@/lib/view-api";
 import type { Favorite } from "@/lib/storage";
-import type { Fixture, FixtureKind, FloorId, FloorPlan, Mode, Opening, OpeningKind, Project, Selection, Tool } from "@/lib/types";
+import type { Balcony, Fixture, FixtureKind, FloorId, FloorPlan, Mode, Opening, OpeningKind, Project, Selection, Tool } from "@/lib/types";
 
 export type OpeningSize = { width: number; height: number; sill: number };
 export type FixtureSize = { width: number; depth: number; height: number };
@@ -73,6 +73,7 @@ export type EditorContextValue = {
   setOpeningSize: (kind: OpeningKind, patch: Partial<OpeningSize>) => void;
   setFixtureSize: (kind: FixtureKind, patch: Partial<FixtureSize>) => void;
   patchFixture: (id: string, patch: Partial<Pick<Fixture, "width" | "depth" | "height" | "rotation">>) => void;
+  patchBalcony: (id: string, patch: Partial<Pick<Balcony, "depth" | "railing">>) => void;
   setMoreOpen: (open: boolean) => void;
   dismissCoach: () => void;
   loadExample: () => void;

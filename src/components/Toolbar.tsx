@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Armchair, BedDouble, Circle, Columns2, DoorOpen, Ellipsis, MousePointer2, PenLine, RectangleHorizontal, Redo2, Ruler, Sofa, Square, SquareDashedMousePointer, Trash2, TrendingUp, Undo2 } from "lucide-react";
+import { Armchair, BedDouble, Circle, Columns2, DoorOpen, Ellipsis, Fence, MousePointer2, PenLine, RectangleHorizontal, Redo2, Ruler, Sofa, Square, SquareDashedMousePointer, Trash2, TrendingUp, Undo2 } from "lucide-react";
 import { formatMeters } from "@/lib/geometry";
 import { floorOf } from "@/lib/project";
 import { LIMITS, type Tool } from "@/lib/types";
@@ -55,6 +55,7 @@ function DrawTools() {
       {toolsBefore.map((tool) => (
         <ToolButton key={tool.id} id={tool.id} label={tool.label} icon={tool.icon} />
       ))}
+      <BalconyButton />
       <FurnitureButton />
       {toolsAfter.map((tool) => (
         <ToolButton key={tool.id} id={tool.id} label={tool.label} icon={tool.icon} />
@@ -83,6 +84,28 @@ function ToolButton({ id, label, icon: Icon }: { id: Tool; label: string; icon: 
     >
       <Icon />
       {label}
+    </Button>
+  );
+}
+
+function BalconyButton() {
+  const editor = useEditor();
+  const floor = floorOf(editor.project);
+  return (
+    <Button
+      type="button"
+      variant={editor.tool === "balcony" ? "default" : "outline"}
+      className="tool-btn bg-white data-[variant=default]:bg-primary"
+      onClick={() => {
+        if (floor.level < 2) {
+          editor.showToast("阳台用在二层及以上。");
+          return;
+        }
+        editor.setTool("balcony");
+      }}
+    >
+      <Fence />
+      阳台
     </Button>
   );
 }

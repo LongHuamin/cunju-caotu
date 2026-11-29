@@ -247,16 +247,26 @@ export function EditorProvider({ children }: { children: ReactNode }) {
         );
         return;
       }
+      if (selection.type === "balcony") {
+        const ids = new Set(selection.ids);
+        updateActive(
+          (floor) => ({ ...floor, balconies: floor.balconies.filter((item) => !ids.has(item.id)) }),
+          { selection: null, toast: ids.size > 1 ? `已删除 ${ids.size} 个阳台。` : "已删除阳台。" },
+        );
+        return;
+      }
       if (selection.type === "group") {
         const walls = new Set(selection.walls);
         const dims = new Set(selection.dimensions);
         const fixtures = new Set(selection.fixtures);
+        const balconies = new Set(selection.balconies);
         updateActive(
           (floor) => ({
             ...floor,
             walls: floor.walls.filter((wall) => !walls.has(wall.id)),
             openings: floor.openings.filter((opening) => !walls.has(opening.wallId)),
             dimensions: floor.dimensions.filter((item) => !dims.has(item.id)),
+            balconies: floor.balconies.filter((item) => !balconies.has(item.id)),
             fixtures: floor.fixtures.filter((item) => !fixtures.has(item.id)),
           }),
           { selection: null, toast: "已删除选中的内容。" },
@@ -370,6 +380,17 @@ export function EditorProvider({ children }: { children: ReactNode }) {
           return { ...item, ...size, rotation };
         }),
       }), { coalesce: `fix-${id}-${Object.keys(patch).join("")}`, selection: { type: "fixture", ids: [id] } });
+    },
+    patchBalcony: (id, patch) => {
+      updateActive((floor) => ({
+        ...floor,
+        balconies: floor.balconies.map((item) => {
+          if (item.id !== id) return item;
+          const depth = patch.depth === undefined ? item.depth : Math.min(3000, Math.max(500, Math.round(patch.depth)));
+          const railing = patch.railing === undefined ? item.railing : Math.min(1600, Math.max(600, Math.round(patch.railing)));
+          return { ...item, depth, railing };
+        }),
+      }), { coalesce: `bal-${id}`, selection: { type: "balcony", ids: [id] } });
     },
     setOpeningSize: (kind, patch) => {
       const clampSize = (current: { width: number; height: number; sill: number }) => ({
@@ -634,15 +655,21 @@ function validSelection(current: Project, selection: Selection): Selection {
     const ids = selection.ids.filter((id) => floor.fixtures.some((item) => item.id === id));
     return ids.length > 0 ? { type: "fixture", ids } : null;
   }
+  if (selection.type === "balcony") {
+    const ids = selection.ids.filter((id) => floor.balconies.some((item) => item.id === id));
+    return ids.length > 0 ? { type: "balcony", ids } : null;
+  }
   if (selection.type === "group") {
     const walls = selection.walls.filter((id) => floor.walls.some((wall) => wall.id === id));
     const dimensions = selection.dimensions.filter((id) => floor.dimensions.some((item) => item.id === id));
     const fixtures = selection.fixtures.filter((id) => floor.fixtures.some((item) => item.id === id));
-    const filled = [walls, dimensions, fixtures].filter((list) => list.length > 0).length;
-    if (filled > 1) return { type: "group", walls, dimensions, fixtures };
+    const balconies = selection.balconies.filter((id) => floor.balconies.some((item) => item.id === id));
+    const filled = [walls, dimensions, fixtures, balconies].filter((list) => list.length > 0).length;
+    if (filled > 1) return { type: "group", walls, dimensions, fixtures, balconies };
     if (walls.length > 0) return { type: "wall", ids: walls };
     if (dimensions.length > 0) return { type: "dimension", ids: dimensions };
     if (fixtures.length > 0) return { type: "fixture", ids: fixtures };
+    if (balconies.length > 0) return { type: "balcony", ids: balconies };
     return null;
   }
   return findRooms(floor.walls).some((room) => room.key === selection.key) ? selection : null;

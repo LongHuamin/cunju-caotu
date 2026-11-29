@@ -21,7 +21,7 @@ export function uid(prefix: string): string {
 }
 
 export function emptyFloor(level: FloorId, storyHeight = 3000): FloorPlan {
-  return { level, storyHeight, walls: [], openings: [], labels: [], dimensions: [], fixtures: [] };
+  return { level, storyHeight, walls: [], openings: [], labels: [], dimensions: [], fixtures: [], balconies: [] };
 }
 
 const FLOOR_DIGITS = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九"];
@@ -43,7 +43,8 @@ export function floorIsEmpty(floor: FloorPlan): boolean {
     && floor.openings.length === 0
     && floor.labels.length === 0
     && floor.dimensions.length === 0
-    && floor.fixtures.length === 0;
+    && floor.fixtures.length === 0
+    && floor.balconies.length === 0;
 }
 
 export function createEmptyProject(): Project {
@@ -341,6 +342,12 @@ export function copyFloor(project: Project, from: FloorId, to: FloorId): Project
     b: { ...dimension.b },
   }));
   const fixtures = source.fixtures.map((fixture) => ({ ...fixture, id: uid(fixture.kind) }));
+  const balconies = source.balconies.map((balcony) => ({
+    ...balcony,
+    id: uid("balcony"),
+    a: { ...balcony.a },
+    b: { ...balcony.b },
+  }));
   return replaceFloor(project, {
     level: to,
     storyHeight: source.storyHeight,
@@ -349,6 +356,7 @@ export function copyFloor(project: Project, from: FloorId, to: FloorId): Project
     labels,
     dimensions,
     fixtures,
+    balconies,
   });
 }
 

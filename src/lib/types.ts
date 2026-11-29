@@ -42,6 +42,18 @@ export type Dimension = {
 
 export type FixtureKind = "stair" | "cabinet" | "sofa" | "table" | "stool" | "bed";
 
+export type Balcony = {
+  id: string;
+  /** Edge against the building. */
+  a: Point;
+  b: Point;
+  /** How far the slab projects from a→b, millimeters. */
+  depth: number;
+  side: 1 | -1;
+  /** Railing height, millimeters. */
+  railing: number;
+};
+
 export type Fixture = {
   id: string;
   kind: FixtureKind;
@@ -63,6 +75,7 @@ export type FloorPlan = {
   labels: RoomLabel[];
   dimensions: Dimension[];
   fixtures: Fixture[];
+  balconies: Balcony[];
 };
 
 export type Project = {
@@ -70,7 +83,7 @@ export type Project = {
   floors: FloorPlan[];
 };
 
-export type Tool = "wall" | "door" | "window" | "stair" | "cabinet" | "sofa" | "table" | "stool" | "bed" | "select" | "multi" | "dimension";
+export type Tool = "wall" | "door" | "window" | "stair" | "cabinet" | "sofa" | "table" | "stool" | "bed" | "balcony" | "select" | "multi" | "dimension";
 
 export type Mode = "2d" | "3d";
 
@@ -80,7 +93,8 @@ export type Selection =
   | { type: "room"; key: string }
   | { type: "dimension"; ids: string[] }
   | { type: "fixture"; ids: string[] }
-  | { type: "group"; walls: string[]; dimensions: string[]; fixtures: string[] }
+  | { type: "balcony"; ids: string[] }
+  | { type: "group"; walls: string[]; dimensions: string[]; fixtures: string[]; balconies: string[] }
   | null;
 
 export type RoomFace = {

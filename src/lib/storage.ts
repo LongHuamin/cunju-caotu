@@ -1,6 +1,6 @@
 import { createEmptyProject } from "@/lib/project";
 import { clampFixtureSize } from "@/lib/fixtures";
-import { FIXTURE_DEFAULTS, LIMITS, type Dimension, type Fixture, type FixtureKind, type FloorId, type FloorPlan, type Opening, type Project, type Wall } from "@/lib/types";
+import { FIXTURE_DEFAULTS, LIMITS, type Balcony, type Dimension, type Fixture, type FixtureKind, type FloorId, type FloorPlan, type Opening, type Project, type Wall } from "@/lib/types";
 
 const KEY = "cunju-caotu-v1";
 
@@ -122,6 +122,13 @@ function parseFloor(data: unknown, level: FloorId): FloorPlan | null {
       if (fixture) fixtures.push(fixture);
     }
   }
+  const balconies: Balcony[] = [];
+  if (Array.isArray(record.balconies)) {
+    for (const item of record.balconies) {
+      const balcony = parseBalcony(item);
+      if (balcony) balconies.push(balcony);
+    }
+  }
   return {
     level,
     storyHeight: num(record.storyHeight, 3000, LIMITS.minStory, LIMITS.maxStory),
@@ -130,6 +137,23 @@ function parseFloor(data: unknown, level: FloorId): FloorPlan | null {
     labels,
     dimensions,
     fixtures,
+    balconies,
+  };
+}
+
+function parseBalcony(data: unknown): Balcony | null {
+  if (!data || typeof data !== "object") return null;
+  const balcony = data as Partial<Balcony>;
+  if (!balcony.id || !pointOk(balcony.a) || !pointOk(balcony.b)) return null;
+  const depth = typeof balcony.depth === "number" ? balcony.depth : 0;
+  if (depth < 200) return null;
+  return {
+    id: String(balcony.id),
+    a: { x: Math.round(balcony.a.x), y: Math.round(balcony.a.y) },
+    b: { x: Math.round(balcony.b.x), y: Math.round(balcony.b.y) },
+    depth: Math.min(4000, Math.max(400, Math.round(depth))),
+    side: balcony.side === -1 ? -1 : 1,
+    railing: Math.min(1600, Math.max(600, Math.round(typeof balcony.railing === "number" ? balcony.railing : 1100))),
   };
 }
 
