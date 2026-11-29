@@ -89,7 +89,7 @@ export function View3D() {
       disposeObject(house);
       house.clear();
       const current = live.current;
-      house.add(buildHouse(current.project, current.viewFloors));
+      house.add(buildHouse(current.project, current.viewFloors, current.showDimensions3d));
       if (!fitted) {
         fit();
         fitted = true;
@@ -149,7 +149,7 @@ export function View3D() {
 
   useEffect(() => {
     rebuildRef.current?.();
-  }, [editor.project, editor.viewFloors]);
+  }, [editor.project, editor.viewFloors, editor.showDimensions3d]);
 
   const active = floorOf(editor.project);
   const areaLines = useMemo(
@@ -178,6 +178,14 @@ export function View3D() {
           <Button type="button" className="tool-btn mt-3" onClick={() => editor.setMode("2d")}>回去画墙</Button>
         </div>
       ) : null}
+      <button
+        type="button"
+        aria-pressed={editor.showDimensions3d}
+        className={`pointer-events-auto absolute top-3 right-3 rounded-xl px-3 py-2 text-sm font-bold shadow-sm ring-1 ring-black/5 ${editor.showDimensions3d ? "bg-[#241f1b] text-white" : "bg-white text-[#8a8178]"}`}
+        onClick={() => editor.setShowDimensions3d(!editor.showDimensions3d)}
+      >
+        显示尺寸 {editor.showDimensions3d ? "开" : "关"}
+      </button>
       {areaLines.length > 0 ? (
         <div className="pointer-events-none absolute top-3 left-3 rounded-2xl bg-white/94 px-3 py-2 shadow-sm ring-1 ring-black/5">
           {areaLines.map((line) => (

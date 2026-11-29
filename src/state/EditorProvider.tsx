@@ -36,6 +36,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   const [ortho, setOrtho] = useState(boot.ortho);
   const [defaultThickness, setDefaultThicknessState] = useState(boot.defaultThickness);
   const [showGhost, setShowGhost] = useState(boot.showGhost);
+  const [showDimensions3d, setShowDimensions3d] = useState(boot.showDimensions3d);
   const [doorSize, setDoorSize] = useState({ width: 900, height: 2100, sill: 0 });
   const [windowSize, setWindowSize] = useState({ width: 1500, height: 1500, sill: 900 });
   const [fixtureSize, setFixtureSizeState] = useState({ ...FIXTURE_DEFAULTS });
@@ -66,8 +67,8 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    savePersisted({ project, grid, ortho, defaultThickness, showGhost, coachSeen });
-  }, [project, grid, ortho, defaultThickness, showGhost, coachSeen]);
+    savePersisted({ project, grid, ortho, defaultThickness, showGhost, showDimensions3d, coachSeen });
+  }, [project, grid, ortho, defaultThickness, showGhost, showDimensions3d, coachSeen]);
 
   useEffect(() => {
     writeFavorites(favorites);
@@ -178,6 +179,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     ortho,
     defaultThickness,
     showGhost,
+    showDimensions3d,
     doorSize,
     windowSize,
     fixtureSize,
@@ -360,6 +362,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       }, { toast: "这一层的墙已改成这个厚度。" });
     },
     setShowGhost,
+    setShowDimensions3d,
     setFixtureSize: (kind: FixtureKind, patch) => {
       setFixtureSizeState((current) => ({
         ...current,
@@ -632,6 +635,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     setFloor,
     setTool,
     showGhost,
+    showDimensions3d,
     showToast,
     toast,
     tool,

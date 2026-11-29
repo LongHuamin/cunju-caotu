@@ -10,6 +10,7 @@ export type PersistedSettings = {
   ortho: boolean;
   defaultThickness: number;
   showGhost: boolean;
+  showDimensions3d: boolean;
   coachSeen: boolean;
 };
 
@@ -61,6 +62,7 @@ function parseSettings(data: unknown): PersistedSettings | null {
     ortho: record.settingsVersion === 2 ? record.ortho === true : false,
     defaultThickness: num(record.defaultThickness, 240, LIMITS.minThickness, LIMITS.maxThickness),
     showGhost: record.showGhost !== false,
+    showDimensions3d: record.showDimensions3d !== false,
     coachSeen: Boolean(record.coachSeen),
   };
 }
@@ -284,6 +286,7 @@ export function emptySettings(): PersistedSettings {
     ortho: false,
     defaultThickness: 240,
     showGhost: true,
+    showDimensions3d: true,
     coachSeen: false,
   };
 }

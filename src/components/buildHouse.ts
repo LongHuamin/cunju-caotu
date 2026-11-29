@@ -10,7 +10,7 @@ const FONT = '"PingFang SC","Noto Sans SC","Microsoft YaHei","WenQuanYi Micro He
 const BRICK_LENGTH = 0.24;
 const BRICK_COURSES = 0.126;
 
-export function buildHouse(project: Project, floorsMode: "all" | "current"): THREE.Group {
+export function buildHouse(project: Project, floorsMode: "all" | "current", showDimensions = true): THREE.Group {
   const root = new THREE.Group();
   const structure = new THREE.Group();
   structure.name = "structure";
@@ -52,15 +52,22 @@ export function buildHouse(project: Project, floorsMode: "all" | "current"): THR
     elevationOf.set(floor.level, cursor);
     cursor += floor.storyHeight * M;
   }
+  const seenLengths = new Set<string>();
   for (const floor of visible) {
     const elevation = floorsMode === "current" ? 0 : elevationOf.get(floor.level) ?? 0;
-    addFloor(structure, floor, elevation);
+    addFloor(structure, floor, elevation, showDimensions, seenLengths);
   }
   root.add(structure);
   return root;
 }
 
-function addFloor(root: THREE.Group, floor: FloorPlan, elevation: number) {
+function addFloor(
+  root: THREE.Group,
+  floor: FloorPlan,
+  elevation: number,
+  showDimensions: boolean,
+  seenLengths: Set<string>,
+) {
   const rooms = findRooms(floor.walls);
   if (floor.level > 1) addStoryBelt(root, floor, rooms, elevation);
   const insetBy = averageHalfThickness(floor.walls);
@@ -79,7 +86,7 @@ function addFloor(root: THREE.Group, floor: FloorPlan, elevation: number) {
   for (const fixture of floor.fixtures ?? []) {
     addFixture(root, fixture, floor.storyHeight, elevation);
   }
-  addFloorDimensions(root, floor, rooms, elevation);
+  if (showDimensions) addFloorDimensions(root, floor, rooms, elevation, seenLengths);
 
   const bounds = boundsOfWalls(floor.walls, 0);
   const tag = makeSprite(floorLabel(floor.level));
@@ -555,7 +562,21 @@ function applyBrickUVs(geometry: THREE.BufferGeometry, sizeX: number, sizeY: num
   uv.needsUpdate = true;
 }
 
-function addFloorDimensions(root: THREE.Group, floor: FloorPlan, rooms: ReturnType<typeof findRooms>, elevation: number) {
+function lengthKey(a: Point, b: Point, length: number): string {
+  const mark = (point: Point) => `${Math.round(point.x / 50)},${Math.round(point.y / 50)}`;
+  const left = mark(a);
+  const right = mark(b);
+  const ends = left < right ? `${left}|${right}` : `${right}|${left}`;
+  return `${ends}:${Math.round(length / 20)}`;
+}
+
+function addFloorDimensions(
+  root: THREE.Group,
+  floor: FloorPlan,
+  rooms: ReturnType<typeof findRooms>,
+  elevation: number,
+  seenLengths: Set<string>,
+) {
   const bounds = boundsOfWalls(floor.walls, 0);
   const center = { x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2 };
   const top = elevation + floor.storyHeight * M;
@@ -564,6 +585,9 @@ function addFloorDimensions(root: THREE.Group, floor: FloorPlan, rooms: ReturnTy
     const others = floor.walls.filter((item) => item.id !== wall.id);
     for (const span of wallSpans(wall, others)) {
       if (span.length < 250) continue;
+      const key = lengthKey(span.a, span.b, span.length);
+      if (seenLengths.has(key)) continue;
+      seenLengths.add(key);
       addLengthLabel(root, span.a, span.b, wall.thickness, center, top);
     }
   }
