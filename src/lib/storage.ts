@@ -23,7 +23,7 @@ export function loadPersisted(): PersistedSettings | null {
 }
 
 export function savePersisted(data: PersistedSettings) {
-  localStorage.setItem(KEY, JSON.stringify(data));
+  localStorage.setItem(KEY, JSON.stringify({ ...data, settingsVersion: 2 }));
 }
 
 export function serializeProject(project: Project): string {
@@ -51,13 +51,13 @@ export function parseProjectFile(text: string): Project {
 
 function parseSettings(data: unknown): PersistedSettings | null {
   if (!data || typeof data !== "object") return null;
-  const record = data as Partial<PersistedSettings>;
+  const record = data as Partial<PersistedSettings> & { settingsVersion?: number };
   const project = parseProject(record.project);
   if (!project) return null;
   return {
     project,
     grid: record.grid === 50 || record.grid === 200 ? record.grid : 100,
-    ortho: record.ortho !== false,
+    ortho: record.settingsVersion === 2 ? record.ortho === true : false,
     defaultThickness: num(record.defaultThickness, 240, LIMITS.minThickness, LIMITS.maxThickness),
     showGhost: record.showGhost !== false,
     coachSeen: Boolean(record.coachSeen),
@@ -157,7 +157,7 @@ export function emptySettings(): PersistedSettings {
   return {
     project: createEmptyProject(),
     grid: 100,
-    ortho: true,
+    ortho: false,
     defaultThickness: 240,
     showGhost: true,
     coachSeen: false,

@@ -20,6 +20,11 @@ describe("format and snap", () => {
     expect(formatMeters(240)).toBe("0.24m");
   });
 
+  it("keeps a freehand wall diagonal instead of forcing a right angle", () => {
+    const snapped = snapPointer({ x: 340, y: 280 }, 100, 0.05, [], null);
+    expect(snapped.point).toEqual({ x: 300, y: 300 });
+  });
+
   it("locks a new wall to a right angle and the grid", () => {
     const horizontal = snapPointer({ x: 3480, y: 260 }, 100, 0.05, [], { x: 0, y: 0 });
     expect(horizontal.point).toEqual({ x: 3500, y: 0 });

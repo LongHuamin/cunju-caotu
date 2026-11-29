@@ -29,6 +29,9 @@ export function PlanCanvas() {
   const boxRef = useRef<{ a: Point; b: Point } | null>(null);
   const hoverRef = useRef<Point | null>(null);
   const snapKindRef = useRef<SnapKind | null>(null);
+  const shiftRef = useRef(false);
+  const lastWorldRef = useRef<Point | null>(null);
+  const resnapRef = useRef<() => void>(() => {});
   const previewRef = useRef<FloorPlan | null>(null);
   const editorRef = useRef(editor);
 
@@ -82,6 +85,58 @@ export function PlanCanvas() {
     view.y = sy - worldY * next;
     redraw();
   };
+
+  const axisLock = (shiftKey: boolean) => editorRef.current.ortho || shiftRef.current || shiftKey;
+
+  resnapRef.current = () => {
+    const drag = dragRef.current;
+    const world = lastWorldRef.current;
+    if (!drag || !world) return;
+    const current = editorRef.current;
+    const floor = floorOf(current.project);
+    if (drag.kind === "draw") {
+      const snapped = snapPointer(
+        world,
+        current.grid,
+        viewRef.current.scale,
+        guidesOf(floor),
+        axisLock(false) ? drag.start : null,
+      );
+      draftRef.current = { a: drag.start, b: snapped.point, kind: snapped.kind };
+      redraw();
+    } else if (drag.kind === "vertex") {
+      const snapped = snapPointer(
+        world,
+        current.grid,
+        viewRef.current.scale,
+        drag.snapshot.walls.map((wall) => ({ a: wall.a, b: wall.b })),
+        axisLock(false) ? drag.from : null,
+        drag.from,
+      );
+      previewRef.current = withWalls(drag.snapshot, moveVertex(drag.snapshot.walls, drag.from, snapped.point));
+      redraw();
+    }
+  };
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Shift") return;
+      shiftRef.current = event.type === "keydown";
+      resnapRef.current();
+    };
+    const onBlur = () => {
+      shiftRef.current = false;
+      resnapRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("keyup", onKey);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", onKey);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, []);
 
   useEffect(() => {
     editorRef.current = editor;
@@ -215,12 +270,14 @@ export function PlanCanvas() {
     }
 
     if (drag.kind === "draw") {
+      lastWorldRef.current = world;
+      shiftRef.current = event.shiftKey;
       const snapped = snapPointer(
         world,
         current.grid,
         viewRef.current.scale,
         guidesOf(floor),
-        current.ortho ? drag.start : null,
+        axisLock(event.shiftKey) ? drag.start : null,
       );
       if (snapped.kind === "endpoint" && snapKindRef.current !== "endpoint") navigator.vibrate?.(10);
       snapKindRef.current = snapped.kind;
@@ -275,12 +332,14 @@ export function PlanCanvas() {
     }
 
     if (drag.kind === "vertex") {
+      lastWorldRef.current = world;
+      shiftRef.current = event.shiftKey;
       const snapped = snapPointer(
         world,
         current.grid,
         viewRef.current.scale,
         drag.snapshot.walls.map((wall) => ({ a: wall.a, b: wall.b })),
-        current.ortho ? drag.from : null,
+        axisLock(event.shiftKey) ? drag.from : null,
         drag.from,
       );
       const moved = moveVertex(drag.snapshot.walls, drag.from, snapped.point);
@@ -491,7 +550,7 @@ export function PlanCanvas() {
           <div className="pointer-events-auto absolute inset-x-3 top-20 rounded-3xl bg-white p-4 shadow-lg ring-1 ring-black/5">
             <div className="text-lg font-bold">从一面墙开始</div>
             <p className="mt-1 text-sm leading-6 text-muted-foreground">
-              点下面的「画墙」，按住起点拖到终点。墙会自动拐成直角，默认厚 240 毫米。围成一圈，中间就是房间。
+              点下面的「画墙」，按住起点拖到终点。可以画斜墙；要横平竖直，打开「更多」里的直角，或在电脑上按住 Shift。围成一圈，中间就是房间。
             </p>
             <div className="mt-3 flex gap-2">
               <Button type="button" className="tool-btn flex-1" onClick={editor.loadExample}>先看示例房子</Button>

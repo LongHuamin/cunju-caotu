@@ -91,9 +91,12 @@ export function MoreFlyout() {
               ))}
             </div>
           </div>
-          <Button type="button" variant="outline" className="h-12 w-full justify-between bg-white text-base" onClick={() => editor.setOrtho(!editor.ortho)}>
-            <span>画墙时保持直角</span>
-            <span className="font-bold">{editor.ortho ? "开" : "关"}</span>
+          <Button type="button" variant="outline" className="h-auto w-full justify-between bg-white px-3 py-3 text-left text-base" onClick={() => editor.setOrtho(!editor.ortho)}>
+            <span className="min-w-0">
+              <span className="block font-bold">画墙时保持直角</span>
+              <span className="mt-1 block text-xs leading-5 font-normal text-muted-foreground">关掉就能画斜墙。电脑上按住 Shift，仍会横平竖直。</span>
+            </span>
+            <span className="shrink-0 font-bold">{editor.ortho ? "开" : "关"}</span>
           </Button>
           <Button type="button" variant="outline" className="h-12 w-full justify-between bg-white text-base" onClick={() => editor.setShowGhost(!editor.showGhost)}>
             <span>显示另一层淡影</span>
