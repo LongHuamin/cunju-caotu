@@ -25,6 +25,8 @@ export type Opening = {
   /** 1 opens to the left of a→b, -1 opens to the right. */
   swing: 1 | -1;
   hinge: "a" | "b";
+  /** Door only. Missing or false is a single leaf. */
+  double?: boolean;
 };
 
 export type RoomLabel = {

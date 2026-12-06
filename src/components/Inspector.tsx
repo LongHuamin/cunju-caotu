@@ -224,12 +224,25 @@ export function Inspector() {
           onChange={(patch) => editor.patchOpening(opening.id, () => patch, `size-${opening.id}-${Object.keys(patch).join("")}`)}
         />
         {isDoor ? (
-          <div className="flex gap-2">
-            <Button type="button" variant="outline" className="h-11 flex-1 bg-white font-bold" onClick={() => editor.patchOpening(opening.id, (item) => ({ swing: item.swing === 1 ? -1 : 1 }), "swing")}>
-              换开向
-            </Button>
-            <Button type="button" variant="outline" className="h-11 flex-1 bg-white font-bold" onClick={() => editor.patchOpening(opening.id, (item) => ({ hinge: item.hinge === "a" ? "b" : "a" }), "hinge")}>
-              换合页
+          <div className="space-y-2">
+            <div className="flex gap-2">
+              <Button type="button" variant="outline" className="h-11 flex-1 bg-white font-bold" onClick={() => editor.patchOpening(opening.id, (item) => ({ swing: item.swing === 1 ? -1 : 1 }), "swing")}>
+                换开向
+              </Button>
+              {opening.double ? null : (
+                <Button type="button" variant="outline" className="h-11 flex-1 bg-white font-bold" onClick={() => editor.patchOpening(opening.id, (item) => ({ hinge: item.hinge === "a" ? "b" : "a" }), "hinge")}>
+                  换合页
+                </Button>
+              )}
+            </div>
+            <Button
+              type="button"
+              variant={opening.double ? "default" : "outline"}
+              aria-pressed={opening.double === true}
+              className="h-11 w-full font-bold data-[variant=outline]:bg-white"
+              onClick={() => editor.patchOpening(opening.id, (item) => ({ double: item.double !== true }), "double")}
+            >
+              双开门
             </Button>
           </div>
         ) : null}
@@ -253,6 +266,17 @@ function OpeningMetrics({ kind }: { kind: "door" | "window" }) {
         <p className="text-xs text-muted-foreground">先填好毫米，再点在墙上。也可以点常用尺寸。</p>
       </div>
       <SizeFields kind={kind} width={size.width} height={size.height} sill={size.sill} onChange={(patch) => editor.setOpeningSize(kind, patch)} />
+      {kind === "door" ? (
+        <Button
+          type="button"
+          variant={size.double ? "default" : "outline"}
+          aria-pressed={size.double === true}
+          className="h-11 w-full font-bold data-[variant=outline]:bg-white"
+          onClick={() => editor.setOpeningSize("door", { double: size.double !== true })}
+        >
+          双开门
+        </Button>
+      ) : null}
     </section>
   );
 }

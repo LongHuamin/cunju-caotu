@@ -108,7 +108,7 @@ export function placeOpening(
   wallId: string,
   offset: number,
   kind: OpeningKind,
-  size?: { width: number; height: number; sill: number },
+  size?: { width: number; height: number; sill: number; double?: boolean },
 ): { floor: FloorPlan; id: string } | string {
   const wall = floor.walls.find((item) => item.id === wallId);
   if (!wall) return "请点在墙身上。";
@@ -123,6 +123,7 @@ export function placeOpening(
     sill: size?.sill ?? (kind === "door" ? 0 : preset.sill),
     swing: 1,
     hinge: "a",
+    ...(kind === "door" && size?.double ? { double: true } : {}),
   };
   const fitted = clampOpening(draft, wall, floor.storyHeight);
   if (!fitted) return kind === "door" ? "这面墙太短，放不下一扇门。" : "这面墙太短，放不下一扇窗。";

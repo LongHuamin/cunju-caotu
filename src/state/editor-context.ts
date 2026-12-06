@@ -3,7 +3,7 @@ import type { HouseViewApi } from "@/lib/view-api";
 import type { Favorite } from "@/lib/storage";
 import type { Balcony, Fixture, FixtureKind, FloorId, FloorPlan, Mode, Opening, OpeningKind, Project, Selection, Tool } from "@/lib/types";
 
-export type OpeningSize = { width: number; height: number; sill: number };
+export type OpeningSize = { width: number; height: number; sill: number; double?: boolean };
 export type FixtureSize = { width: number; depth: number; height: number };
 
 export type ConfirmState = {

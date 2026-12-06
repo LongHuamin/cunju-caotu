@@ -573,21 +573,9 @@ function drawOpeningSymbol(
     }
   } else {
     const normal = opening.swing === 1 ? left : { x: -left.x, y: -left.y };
-    const hingeU = opening.hinge === "a" ? opening.offset - opening.width / 2 : opening.offset + opening.width / 2;
-    const hinge = { x: wall.a.x + dir.x * hingeU, y: wall.a.y + dir.y * hingeU };
-    const along = opening.hinge === "a" ? dir : { x: -dir.x, y: -dir.y };
-    const closed = { x: hinge.x + along.x * opening.width, y: hinge.y + along.y * opening.width };
-    const open = { x: hinge.x + normal.x * opening.width, y: hinge.y + normal.y * opening.width };
-    line(ctx, hinge, open, view);
-    const hs = { x: hinge.x * view.scale + view.x, y: hinge.y * view.scale + view.y };
-    const a0 = Math.atan2((closed.y - hinge.y) * view.scale, (closed.x - hinge.x) * view.scale);
-    const a1 = Math.atan2((open.y - hinge.y) * view.scale, (open.x - hinge.x) * view.scale);
-    let delta = a1 - a0;
-    while (delta > Math.PI) delta -= Math.PI * 2;
-    while (delta < -Math.PI) delta += Math.PI * 2;
-    ctx.beginPath();
-    ctx.arc(hs.x, hs.y, opening.width * view.scale, a0, a0 + delta, delta < 0);
-    ctx.stroke();
+    const leaves: Array<"a" | "b"> = opening.double ? ["a", "b"] : [opening.hinge];
+    const leaf = opening.double ? opening.width / 2 : opening.width;
+    for (const hingeSide of leaves) drawDoorLeaf(ctx, wall, opening, view, dir, normal, hingeSide, leaf);
   }
 
   if (selected) {
@@ -609,6 +597,33 @@ function drawOpeningSymbol(
     };
     paintText(ctx, formatMeters(opening.width), label.x, label.y, Math.atan2(dir.y, dir.x), BRICK, 12);
   }
+}
+
+function drawDoorLeaf(
+  ctx: CanvasRenderingContext2D,
+  wall: Wall,
+  opening: Opening,
+  view: View,
+  dir: Point,
+  normal: Point,
+  hingeSide: "a" | "b",
+  leaf: number,
+) {
+  const hingeU = hingeSide === "a" ? opening.offset - opening.width / 2 : opening.offset + opening.width / 2;
+  const hinge = { x: wall.a.x + dir.x * hingeU, y: wall.a.y + dir.y * hingeU };
+  const along = hingeSide === "a" ? dir : { x: -dir.x, y: -dir.y };
+  const closed = { x: hinge.x + along.x * leaf, y: hinge.y + along.y * leaf };
+  const open = { x: hinge.x + normal.x * leaf, y: hinge.y + normal.y * leaf };
+  line(ctx, hinge, open, view);
+  const hs = { x: hinge.x * view.scale + view.x, y: hinge.y * view.scale + view.y };
+  const a0 = Math.atan2((closed.y - hinge.y) * view.scale, (closed.x - hinge.x) * view.scale);
+  const a1 = Math.atan2((open.y - hinge.y) * view.scale, (open.x - hinge.x) * view.scale);
+  let delta = a1 - a0;
+  while (delta > Math.PI) delta -= Math.PI * 2;
+  while (delta < -Math.PI) delta += Math.PI * 2;
+  ctx.beginPath();
+  ctx.arc(hs.x, hs.y, leaf * view.scale, a0, a0 + delta, delta < 0);
+  ctx.stroke();
 }
 
 function labelSide(wall: { a: Point; b: Point; thickness: number }, view: View, rooms: RoomFace[]): 1 | -1 {

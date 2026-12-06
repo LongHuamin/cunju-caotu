@@ -430,9 +430,18 @@ function addSofa(group: THREE.Group, fixture: Fixture) {
 }
 
 function addDoor(group: THREE.Group, opening: Opening) {
-  const width = opening.width * M;
+  if (opening.double) {
+    addDoorLeaf(group, opening, "a", opening.width / 2);
+    addDoorLeaf(group, opening, "b", opening.width / 2);
+    return;
+  }
+  addDoorLeaf(group, opening, opening.hinge, opening.width);
+}
+
+function addDoorLeaf(group: THREE.Group, opening: Opening, hingeSide: "a" | "b", leafMm: number) {
+  const width = leafMm * M;
   const height = opening.height * M;
-  const hingeAtStart = opening.hinge === "a";
+  const hingeAtStart = hingeSide === "a";
   const hingeU = (hingeAtStart ? opening.offset - opening.width / 2 : opening.offset + opening.width / 2) * M;
   const pivot = new THREE.Group();
   pivot.position.set(hingeU, opening.sill * M + height / 2, 0);

@@ -438,10 +438,11 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       }), { coalesce: `bal-${id}`, selection: { type: "balcony", ids: [id] } });
     },
     setOpeningSize: (kind, patch) => {
-      const clampSize = (current: { width: number; height: number; sill: number }) => ({
+      const clampSize = (current: { width: number; height: number; sill: number; double?: boolean }) => ({
         width: Math.min(LIMITS.maxOpeningWidth, Math.max(LIMITS.minOpeningWidth, Math.round(patch.width ?? current.width))),
         height: Math.min(4000, Math.max(LIMITS.minOpeningHeight, Math.round(patch.height ?? current.height))),
         sill: Math.min(LIMITS.maxSill, Math.max(0, Math.round(patch.sill ?? current.sill))),
+        ...(kind === "door" ? { double: patch.double ?? current.double ?? false } : {}),
       });
       if (kind === "door") setDoorSize(clampSize);
       else setWindowSize(clampSize);

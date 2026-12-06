@@ -226,6 +226,7 @@ function parseOpening(data: unknown, walls: Wall[]): Opening | null {
     sill: num(opening.sill, opening.kind === "door" ? 0 : 900, 0, 3000),
     swing: opening.swing === -1 ? -1 : 1,
     hinge: opening.hinge === "b" ? "b" : "a",
+    ...(opening.kind === "door" && opening.double === true ? { double: true } : {}),
   };
 }
 
