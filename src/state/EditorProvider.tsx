@@ -22,6 +22,7 @@ import { clampFixtureSize, snapAngle } from "@/lib/fixtures";
 import { FIXTURE_DEFAULTS, LIMITS, MAX_FLOORS, type FixtureKind, type FloorPlan, type Mode, type Opening, type Project, type Selection, type Tool } from "@/lib/types";
 import type { HouseViewApi } from "@/lib/view-api";
 import { EditorContext, type ApplyOptions, type ConfirmState, type EditorContextValue } from "@/state/editor-context";
+import { useFamilySync } from "@/state/useFamilySync";
 
 type History = { project: Project; past: Project[]; future: Project[] };
 
@@ -66,19 +67,55 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  useEffect(() => {
-    savePersisted({ project, grid, ortho, defaultThickness, showGhost, showDimensions3d, coachSeen });
-  }, [project, grid, ortho, defaultThickness, showGhost, showDimensions3d, coachSeen]);
-
-  useEffect(() => {
-    writeFavorites(favorites);
-  }, [favorites]);
-
   const showToast = useCallback((text: string) => {
     setToast(text);
     window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 2800);
   }, []);
+
+  const historyRef = useRef(history);
+  const favoritesRef = useRef(favorites);
+  const settingsRef = useRef({ grid, ortho, defaultThickness, showGhost, showDimensions3d });
+  historyRef.current = history;
+  favoritesRef.current = favorites;
+  settingsRef.current = { grid, ortho, defaultThickness, showGhost, showDimensions3d };
+
+  const sync = useFamilySync({
+    getSnapshot: () => ({
+      project: historyRef.current.project,
+      grid: settingsRef.current.grid,
+      ortho: settingsRef.current.ortho,
+      defaultThickness: settingsRef.current.defaultThickness,
+      showGhost: settingsRef.current.showGhost,
+      showDimensions3d: settingsRef.current.showDimensions3d,
+      favorites: favoritesRef.current,
+    }),
+    applyRemote: (settings, nextFavorites) => {
+      setHistory({ project: settings.project, past: [], future: [] });
+      setGrid(settings.grid);
+      setOrtho(settings.ortho);
+      setDefaultThicknessState(settings.defaultThickness);
+      setShowGhost(settings.showGhost);
+      setShowDimensions3d(settings.showDimensions3d);
+      setFavorites(nextFavorites);
+      setSelection(null);
+    },
+    showToast,
+    askConfirm: setConfirm,
+  });
+
+  useEffect(() => {
+    savePersisted({ project, grid, ortho, defaultThickness, showGhost, showDimensions3d, coachSeen });
+  }, [project, grid, ortho, defaultThickness, showGhost, showDimensions3d, coachSeen]);
+
+  useEffect(() => {
+    sync.noteSettings();
+  }, [project, grid, ortho, defaultThickness, showGhost, showDimensions3d, sync.noteSettings]);
+
+  useEffect(() => {
+    writeFavorites(favorites);
+    sync.noteFavorites();
+  }, [favorites, sync.noteFavorites]);
 
   const writeHistory = useCallback((next: Project, coalesce?: string) => {
     setHistory((current) => {
@@ -468,6 +505,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
         showToast("先写一个名字，再点保存。");
         return;
       }
+      sync.beforeFavorite();
       const snapshot = JSON.parse(JSON.stringify(project)) as Project;
       setFavorites((current) => [{ id: uid("fav"), name: trimmed, savedAt: Date.now(), project: snapshot }, ...current].slice(0, 40));
       showToast(`已收藏「${trimmed}」。`);
@@ -475,9 +513,11 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     renameFavorite: (id: string, name: string) => {
       const trimmed = name.trim().slice(0, 24);
       if (!trimmed) return;
+      sync.beforeFavorite();
       setFavorites((current) => current.map((item) => (item.id === id ? { ...item, name: trimmed } : item)));
     },
     deleteFavorite: (id: string) => {
+      sync.beforeFavorite();
       setFavorites((current) => current.filter((item) => item.id !== id));
       showToast("已删除这份收藏。");
     },
@@ -616,6 +656,12 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     askConfirm: setConfirm,
     closeConfirm: () => setConfirm(null),
     setViewFloors,
+    syncCode: sync.syncCode,
+    syncError: sync.syncError,
+    syncBusy: sync.syncBusy,
+    ensureShare: sync.ensureShare,
+    joinSync: sync.joinSync,
+    stopSync: sync.stopSync,
   }), [
     applyFloor,
     favorites,
@@ -648,6 +694,13 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     undo,
     updateActive,
     viewFloors,
+    sync.syncCode,
+    sync.syncError,
+    sync.syncBusy,
+    sync.ensureShare,
+    sync.joinSync,
+    sync.stopSync,
+    sync.beforeFavorite,
   ]);
 
   return <EditorContext.Provider value={value}>{children}</EditorContext.Provider>;

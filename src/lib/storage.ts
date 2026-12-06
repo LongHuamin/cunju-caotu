@@ -253,26 +253,53 @@ export function loadFavorites(): Favorite[] {
   try {
     const raw = localStorage.getItem(FAVORITES_KEY);
     if (!raw) return [];
-    const data = JSON.parse(raw);
-    if (!Array.isArray(data)) return [];
-    const favorites: Favorite[] = [];
-    for (const item of data) {
-      if (!item || typeof item !== "object") continue;
-      const record = item as { id?: unknown; name?: unknown; savedAt?: unknown; project?: unknown };
-      const project = parseProject(record.project);
-      const name = String(record.name ?? "").trim().slice(0, 24);
-      if (!project || !record.id || !name) continue;
-      favorites.push({
-        id: String(record.id),
-        name,
-        savedAt: typeof record.savedAt === "number" ? record.savedAt : Date.now(),
-        project,
-      });
-    }
-    return favorites.sort((a, b) => b.savedAt - a.savedAt);
+    return parseFavoriteList(JSON.parse(raw));
   } catch {
     return [];
   }
+}
+
+export function parseSyncDocument(data: unknown): { settings: Omit<PersistedSettings, "coachSeen">; favorites: Favorite[] } | null {
+  if (!data || typeof data !== "object") return null;
+  const record = data as { settings?: unknown; favorites?: unknown };
+  const settings = parseSettings(record.settings);
+  if (!settings) return null;
+  if (record.favorites !== undefined && !Array.isArray(record.favorites)) return null;
+  return {
+    settings: {
+      project: settings.project,
+      grid: settings.grid,
+      ortho: settings.ortho,
+      defaultThickness: settings.defaultThickness,
+      showGhost: settings.showGhost,
+      showDimensions3d: settings.showDimensions3d,
+    },
+    favorites: parseFavoriteList(record.favorites ?? []),
+  };
+}
+
+function parseFavoriteList(data: unknown): Favorite[] {
+  if (!Array.isArray(data)) return [];
+  const favorites: Favorite[] = [];
+  for (const item of data) {
+    const favorite = parseFavorite(item);
+    if (favorite) favorites.push(favorite);
+  }
+  return favorites.sort((a, b) => b.savedAt - a.savedAt).slice(0, 40);
+}
+
+function parseFavorite(item: unknown): Favorite | null {
+  if (!item || typeof item !== "object") return null;
+  const record = item as { id?: unknown; name?: unknown; savedAt?: unknown; project?: unknown };
+  const project = parseProject(record.project);
+  const name = String(record.name ?? "").trim().slice(0, 24);
+  if (!project || !record.id || !name) return null;
+  return {
+    id: String(record.id),
+    name,
+    savedAt: typeof record.savedAt === "number" ? record.savedAt : Date.now(),
+    project,
+  };
 }
 
 export function writeFavorites(favorites: Favorite[]) {

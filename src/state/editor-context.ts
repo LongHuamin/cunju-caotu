@@ -43,6 +43,9 @@ export type EditorContextValue = {
   confirm: ConfirmState | null;
   viewFloors: "all" | number;
   viewApi: MutableRefObject<HouseViewApi | null>;
+  syncCode: string | null;
+  syncError: string | null;
+  syncBusy: boolean;
   setTool: (tool: Tool) => void;
   setMode: (mode: Mode) => void;
   setFloor: (level: FloorId) => void;
@@ -90,6 +93,9 @@ export type EditorContextValue = {
   askConfirm: (confirm: ConfirmState) => void;
   closeConfirm: () => void;
   setViewFloors: (mode: "all" | number) => void;
+  ensureShare: () => void;
+  joinSync: (code: string) => void;
+  stopSync: () => void;
 };
 
 export const EditorContext = createContext<EditorContextValue | null>(null);

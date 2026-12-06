@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { floorLabel } from "@/lib/project";
+import { formatSyncCode, shareLink } from "@/lib/sync-codec";
 import { useEditor } from "@/state/editor-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -7,6 +8,7 @@ import { Input } from "@/components/ui/input";
 export function TopBar() {
   const editor = useEditor();
   const [open, setOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const [renaming, setRenaming] = useState<string | null>(null);
   const [renameText, setRenameText] = useState("");
@@ -35,7 +37,10 @@ export function TopBar() {
               type="button"
               variant={open ? "default" : "outline"}
               className={`h-11 rounded-xl bg-white px-3 text-sm font-bold data-[variant=default]:bg-[#241f1b] ${open ? "relative z-40" : ""}`}
-              onClick={() => setOpen((value) => !value)}
+              onClick={() => {
+                setShareOpen(false);
+                setOpen((value) => !value);
+              }}
             >
               收藏
             </Button>
@@ -95,6 +100,27 @@ export function TopBar() {
               </div>
             ) : null}
           </div>
+          <div className="relative shrink-0">
+            <Button
+              type="button"
+              variant={shareOpen ? "default" : "outline"}
+              className={`h-11 rounded-xl bg-white px-3 text-sm font-bold data-[variant=default]:bg-[#241f1b] ${shareOpen ? "relative z-40" : ""}`}
+              onClick={() => {
+                setOpen(false);
+                setShareOpen((value) => {
+                  const next = !value;
+                  if (next) editor.ensureShare();
+                  return next;
+                });
+              }}
+            >
+              分享
+            </Button>
+            {shareOpen ? (
+              <button type="button" className="fixed inset-0 z-30 cursor-default" aria-label="关闭分享" onClick={() => setShareOpen(false)} />
+            ) : null}
+            {shareOpen ? <SharePanel /> : null}
+          </div>
           {editor.mode === "3d" ? (
             <button
               type="button"
@@ -144,5 +170,62 @@ export function TopBar() {
         </div>
       </div>
     </header>
+  );
+}
+
+function SharePanel() {
+  const editor = useEditor();
+  const [joinText, setJoinText] = useState("");
+  const code = editor.syncCode;
+  const link = code ? shareLink(window.location.origin, window.location.pathname, code) : "";
+
+  const copy = async (value: string, ok: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      editor.showToast(ok);
+    } catch {
+      editor.showToast("复制失败，请长按文字自己复制。");
+    }
+  };
+
+  return (
+    <div className="fixed top-[calc(env(safe-area-inset-top)+4.6rem)] left-[max(0.75rem,env(safe-area-inset-left))] z-40 w-[min(22rem,calc(100vw-1.5rem))] rounded-2xl border border-border bg-white p-3 shadow-lg">
+      <div className="text-sm font-bold">分享给家人</div>
+      <p className="mt-1 text-xs leading-5 text-muted-foreground">家人点开链接就能看见你正在画的图和收藏，不用导入导出，也不用登录。请只发给家人，不要发到公开地方。</p>
+      {editor.syncBusy && !code ? <p className="mt-3 text-sm font-bold">正在生成同步码…</p> : null}
+      {code ? (
+        <div className="mt-3">
+          <div className="text-center text-3xl font-bold tracking-[0.18em] text-[#241f1b]">{formatSyncCode(code)}</div>
+          <Input readOnly value={link} aria-label="分享链接" className="mt-2 h-11 bg-[#f7f1e8] text-xs" onFocus={(event) => event.currentTarget.select()} />
+          <div className="mt-2 flex gap-2">
+            <Button type="button" className="h-11 flex-1 font-bold" onClick={() => void copy(link, "链接已复制，发给家人就能看")}>复制链接</Button>
+            <Button type="button" variant="outline" className="h-11 flex-1 bg-white font-bold" onClick={() => void copy(code, "同步码已复制")}>复制同步码</Button>
+          </div>
+        </div>
+      ) : null}
+      {editor.syncError ? <p className="mt-2 text-xs leading-5 text-destructive">{editor.syncError}</p> : null}
+      {code ? <p className="mt-2 text-xs text-muted-foreground">{editor.syncError ? "图纸仍留在这台手机，连上后会再同步。" : "这台手机已连上，改动会自动同步。"}</p> : null}
+      <div className="mt-3 border-t border-border pt-3">
+        <div className="text-xs font-bold">输入同步码</div>
+        <div className="mt-2 flex gap-2">
+          <Input
+            value={joinText}
+            aria-label="输入同步码"
+            placeholder="例如 482 917"
+            inputMode="numeric"
+            className="h-11 bg-white"
+            maxLength={7}
+            onChange={(event) => setJoinText(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") editor.joinSync(joinText);
+            }}
+          />
+          <Button type="button" variant="outline" className="h-11 shrink-0 bg-white font-bold" onClick={() => editor.joinSync(joinText)}>加入</Button>
+        </div>
+      </div>
+      {code ? (
+        <Button type="button" variant="outline" className="mt-3 h-10 w-full bg-white text-sm font-bold" onClick={editor.stopSync}>停止同步</Button>
+      ) : null}
+    </div>
   );
 }
