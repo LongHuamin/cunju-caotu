@@ -201,9 +201,20 @@ export type SnapGuide = {
   b: Point;
 };
 
-/** Screen-sized grab radius so a finger or mouse can land on a corner before clicking. */
-export function endpointTolerance(scale: number): number {
-  return Math.max(360, Math.min(1600, 52 / Math.max(scale, 0.0001)));
+/**
+ * Corner grab radius in millimeters.
+ * First click (anchored = false): max(90, min(260, 22 / scale)) → 0.26 m at scale 0.04.
+ * Second point of a wall (anchored = true): max(90, min(200, 16 / scale)) → 0.20 m at scale 0.04.
+ */
+export function endpointTolerance(scale: number, anchored = false): number {
+  const px = (anchored ? 16 : 22) / Math.max(scale, 0.0001);
+  return Math.max(90, Math.min(anchored ? 200 : 260, px));
+}
+
+/** How close the pointer must be before it sticks to a wall body, in millimeters. */
+function wallTolerance(scale: number, anchored: boolean): number {
+  const px = (anchored ? 12 : 16) / Math.max(scale, 0.0001);
+  return Math.max(80, Math.min(anchored ? 160 : 220, px));
 }
 
 /** Snap a finger or cursor. Endpoint snap wins, then right angles and the grid. */
@@ -215,8 +226,9 @@ export function snapPointer(
   orthoAnchor: Point | null,
   skip: Point | null = null,
 ): { point: Point; kind: SnapKind } {
-  const tol = Math.max(100, Math.min(420, 22 / Math.max(scale, 0.0001)));
-  const endpointTol = endpointTolerance(scale);
+  const anchored = orthoAnchor != null;
+  const tol = wallTolerance(scale, anchored);
+  const endpointTol = endpointTolerance(scale, anchored);
   const endpoints: Point[] = [];
   for (const guide of guides) {
     endpoints.push(guide.a, guide.b);
@@ -229,7 +241,7 @@ export function snapPointer(
       if (skip && dist(q, skip) <= 1.5) continue;
       if (orthoAnchor && dist(q, orthoAnchor) <= 40) continue;
       const d = dist(p, q);
-      if (d < bestD) {
+      if (d <= bestD) {
         bestD = d;
         best = q;
       }
@@ -264,7 +276,7 @@ export function snapPointer(
     }
     if (wallHit) return { point: roundPoint(wallHit), kind: "wall" };
 
-    const aligned = alignFreeAxis(candidate, orthoAnchor, endpoints, horizontal, Math.max(grid, tol * 0.7));
+    const aligned = alignFreeAxis(candidate, orthoAnchor, endpoints, horizontal, Math.min(150, Math.max(grid, tol * 0.8)));
     return { point: roundPoint(aligned), kind: "grid" };
   }
 
@@ -283,7 +295,7 @@ export function snapPointer(
   if (wallHit) return { point: roundPoint(wallHit), kind: "wall" };
 
   let point = { x: snapValue(raw.x, grid), y: snapValue(raw.y, grid) };
-  point = alignBothAxes(point, endpoints, Math.max(grid, tol * 0.55));
+  point = alignBothAxes(point, endpoints, Math.min(160, Math.max(grid, tol * 0.6)));
   return { point: roundPoint(point), kind: "grid" };
 }
 
@@ -421,12 +433,12 @@ export function snapPlanPoint(
   skip: Point | null = null,
 ): { point: Point; kind: SnapKind } {
   let best: Point | null = null;
-  let bestD = endpointTolerance(scale);
+  let bestD = endpointTolerance(scale, skip != null);
   for (const wall of walls) {
     for (const corner of [wall.a, wall.b]) {
       if (skip && dist(corner, skip) <= 40) continue;
       const d = dist(raw, corner);
-      if (d < bestD) {
+      if (d <= bestD) {
         bestD = d;
         best = corner;
       }

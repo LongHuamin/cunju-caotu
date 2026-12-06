@@ -77,6 +77,16 @@ describe("format and snap", () => {
     expect(snapped.point).toEqual({ x: 0, y: 0 });
     expect(snapped.kind).toBe("endpoint");
   });
+
+  it("keeps a 400 mm wall when another corner is 1.20 m from the start", () => {
+    const guides = [{ a: { x: 0, y: 0 }, b: { x: 0, y: 1200 } }];
+    const ortho = snapPointer({ x: 30, y: 800 }, 100, 0.04, guides, { x: 0, y: 1200 });
+    expect(ortho.kind).not.toBe("endpoint");
+    expect(ortho.point).toEqual({ x: 0, y: 800 });
+    const diagonal = snapPlanPoint({ x: 0, y: 800 }, guides, 100, 0.04, { x: 0, y: 1200 });
+    expect(diagonal.kind).not.toBe("endpoint");
+    expect(diagonal.point).toEqual({ x: 0, y: 800 });
+  });
 });
 
 describe("offset dimensions", () => {
