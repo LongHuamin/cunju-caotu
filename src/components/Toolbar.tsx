@@ -279,7 +279,7 @@ function ViewTools() {
   return (
     <>
       <Button type="button" variant={editor.viewFloors === "all" ? "default" : "outline"} className="tool-btn data-[variant=outline]:bg-white" onClick={() => editor.setViewFloors("all")}>全楼</Button>
-      <Button type="button" variant={editor.viewFloors === "current" ? "default" : "outline"} className="tool-btn data-[variant=outline]:bg-white" onClick={() => editor.setViewFloors("current")}>本层</Button>
+      <Button type="button" variant={editor.viewFloors === floorOf(editor.project).level ? "default" : "outline"} className="tool-btn data-[variant=outline]:bg-white" onClick={() => editor.setViewFloors(floorOf(editor.project).level)}>本层</Button>
       <Button type="button" variant="outline" className="tool-btn bg-white" onClick={() => api()?.yaw(0.45)}>左转</Button>
       <Button type="button" variant="outline" className="tool-btn bg-white" onClick={() => api()?.yaw(-0.45)}>右转</Button>
       <Button type="button" variant="outline" className="tool-btn bg-white" onClick={() => api()?.top()}>俯视</Button>

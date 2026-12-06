@@ -41,7 +41,7 @@ export type EditorContextValue = {
   fitToken: number;
   toolEpoch: number;
   confirm: ConfirmState | null;
-  viewFloors: "all" | "current";
+  viewFloors: "all" | number;
   viewApi: MutableRefObject<HouseViewApi | null>;
   setTool: (tool: Tool) => void;
   setMode: (mode: Mode) => void;
@@ -89,7 +89,7 @@ export type EditorContextValue = {
   showToast: (text: string) => void;
   askConfirm: (confirm: ConfirmState) => void;
   closeConfirm: () => void;
-  setViewFloors: (mode: "all" | "current") => void;
+  setViewFloors: (mode: "all" | number) => void;
 };
 
 export const EditorContext = createContext<EditorContextValue | null>(null);

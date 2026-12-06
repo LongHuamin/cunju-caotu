@@ -24,14 +24,12 @@ export function TopBar() {
     setOpen(false);
   };
 
+  const viewingAll = editor.mode !== "3d" || editor.viewFloors === "all";
+
   return (
-    <header className="relative border-b border-border bg-[#fbf7f1] px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2">
+    <header className="relative border-b border-border bg-[#fbf7f1] pt-[max(0.5rem,env(safe-area-inset-top))] pr-[max(0.75rem,env(safe-area-inset-right))] pb-2 pl-[max(0.75rem,env(safe-area-inset-left))]">
       <div className="flex items-center gap-2">
-        <div className="min-w-0 shrink">
-          <h1 className="text-[17px] leading-tight font-bold">村居草图</h1>
-          <p className="text-[11px] text-muted-foreground">自动留在这台手机</p>
-        </div>
-        <div className="ml-auto flex min-w-0 items-center gap-1.5">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
           <div className="relative shrink-0">
             <Button
               type="button"
@@ -45,7 +43,7 @@ export function TopBar() {
               <button type="button" className="fixed inset-0 z-30 cursor-default" aria-label="关闭收藏" onClick={() => setOpen(false)} />
             ) : null}
             {open ? (
-              <div className="absolute top-[calc(100%+0.4rem)] right-0 z-40 w-[min(19rem,calc(100vw-1.5rem))] rounded-2xl border border-border bg-white p-3 shadow-lg">
+              <div className="absolute top-[calc(100%+0.4rem)] left-0 z-40 w-[min(19rem,calc(100vw-1.5rem))] rounded-2xl border border-border bg-white p-3 shadow-lg">
                 <div className="text-sm font-bold">收藏整栋房子</div>
                 <p className="mt-1 text-xs leading-5 text-muted-foreground">写好名字再点保存。只是查看已收藏的图纸，不会新增一份。</p>
                 <div className="mt-2 flex gap-2">
@@ -97,9 +95,24 @@ export function TopBar() {
               </div>
             ) : null}
           </div>
-          <div className="flex h-11 min-w-0 items-center gap-1 overflow-x-auto rounded-xl bg-[#efe8dc] p-1">
+          {editor.mode === "3d" ? (
+            <button
+              type="button"
+              className="h-11 shrink-0 rounded-xl px-3 text-sm font-bold"
+              style={editor.viewFloors === "all"
+                ? { background: "#241f1b", color: "#ffffff" }
+                : { background: "#efe8dc", color: "#8a8178" }}
+              onClick={() => editor.setViewFloors("all")}
+            >
+              整栋
+            </button>
+          ) : null}
+          <div className="flex h-11 min-w-0 flex-1 items-center gap-1 overflow-x-auto rounded-xl bg-[#efe8dc] p-1">
             {floors.map((floor) => {
-              const active = floor.level === editor.project.activeFloor;
+              const active = editor.mode === "3d"
+                ? editor.viewFloors === floor.level
+                : floor.level === editor.project.activeFloor;
+              const marked = editor.mode === "3d" && viewingAll && floor.level === editor.project.activeFloor;
               return (
                 <button
                   key={floor.level}
@@ -107,8 +120,13 @@ export function TopBar() {
                   className="h-9 shrink-0 rounded-lg px-3 text-sm font-bold"
                   style={active
                     ? { background: "#241f1b", color: "#ffffff" }
-                    : { background: "transparent", color: "#8a8178" }}
-                  onClick={() => editor.setFloor(floor.level)}
+                    : marked
+                      ? { background: "#ffffff", color: "#241f1b" }
+                      : { background: "transparent", color: "#8a8178" }}
+                  onClick={() => {
+                    editor.setFloor(floor.level);
+                    if (editor.mode === "3d") editor.setViewFloors(floor.level);
+                  }}
                 >
                   {floorLabel(floor.level)}
                 </button>
@@ -119,6 +137,10 @@ export function TopBar() {
           {floors.length > 1 ? (
             <Button type="button" variant="outline" className="h-11 w-11 shrink-0 rounded-xl bg-white text-lg font-bold" aria-label="去掉这一层" onClick={editor.removeActiveFloor}>－</Button>
           ) : null}
+        </div>
+        <div className="shrink-0 text-right">
+          <h1 className="text-[17px] leading-tight font-bold">村居草图</h1>
+          <p className="hidden text-[11px] text-muted-foreground sm:block">自动留在这台手机</p>
         </div>
       </div>
     </header>

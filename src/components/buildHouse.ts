@@ -10,15 +10,15 @@ const FONT = '"PingFang SC","Noto Sans SC","Microsoft YaHei","WenQuanYi Micro He
 const BRICK_LENGTH = 0.24;
 const BRICK_COURSES = 0.126;
 
-export function buildHouse(project: Project, floorsMode: "all" | "current", showDimensions = true): THREE.Group {
+export function buildHouse(project: Project, floorsMode: "all" | number, showDimensions = true): THREE.Group {
   const root = new THREE.Group();
   const structure = new THREE.Group();
   structure.name = "structure";
   const ordered = [...project.floors].sort((a, b) => a.level - b.level);
-  const visible = (floorsMode === "current"
-    ? ordered.filter((floor) => floor.level === project.activeFloor)
-    : ordered
-  ).filter((floor) => floor.walls.length > 0);
+  const isolate = typeof floorsMode === "number" && ordered.some((floor) => floor.level === floorsMode)
+    ? floorsMode
+    : null;
+  const visible = ordered.filter((floor) => floor.walls.length > 0 && (isolate == null || floor.level === isolate));
   if (visible.length === 0) return root;
 
   const bounds = boundsOfWalls(visible.flatMap((floor) => floor.walls), 0);
@@ -53,12 +53,29 @@ export function buildHouse(project: Project, floorsMode: "all" | "current", show
     cursor += floor.storyHeight * M;
   }
   const seenLengths = new Set<string>();
-  for (const floor of visible) {
-    const elevation = floorsMode === "current" ? 0 : elevationOf.get(floor.level) ?? 0;
+  for (const floor of ordered) {
+    if (floor.walls.length === 0) continue;
+    const elevation = elevationOf.get(floor.level) ?? 0;
+    if (isolate != null && floor.level > isolate) continue;
+    if (isolate != null && floor.level < isolate) continue;
+    if (isolate != null && elevation > 0.02) addSupportBase(structure, floor, elevation);
     addFloor(structure, floor, elevation, showDimensions, seenLengths);
   }
   root.add(structure);
   return root;
+}
+
+function addSupportBase(root: THREE.Group, floor: FloorPlan, top: number) {
+  const pad = averageHalfThickness(floor.walls);
+  const bounds = boundsOfWalls(floor.walls, pad);
+  const width = Math.max(0.2, (bounds.maxX - bounds.minX) * M);
+  const depth = Math.max(0.2, (bounds.maxY - bounds.minY) * M);
+  const mesh = new THREE.Mesh(
+    new THREE.BoxGeometry(width, top, depth),
+    new THREE.MeshLambertMaterial({ color: "#cfc6b8" }),
+  );
+  mesh.position.set(((bounds.minX + bounds.maxX) / 2) * M, top / 2, ((bounds.minY + bounds.maxY) / 2) * M);
+  root.add(mesh);
 }
 
 function addFloor(

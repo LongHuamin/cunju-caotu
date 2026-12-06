@@ -4,7 +4,6 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { buildHouse, disposeObject } from "@/components/buildHouse";
 import { buildingAreaLines } from "@/lib/building-area";
 import { formatArea } from "@/lib/geometry";
-import { floorOf } from "@/lib/project";
 import type { HouseViewApi } from "@/lib/view-api";
 import { useEditor } from "@/state/editor-context";
 import { Button } from "@/components/ui/button";
@@ -59,6 +58,7 @@ export function View3D() {
     const house = new THREE.Group();
     scene.add(house);
     let fitted = false;
+    let previousView: "all" | number = "all";
 
     const fit = () => {
       const structure = house.getObjectByName("structure") ?? house;
@@ -89,11 +89,35 @@ export function View3D() {
       disposeObject(house);
       house.clear();
       const current = live.current;
-      house.add(buildHouse(current.project, current.viewFloors, current.showDimensions3d));
+      const mode = typeof current.viewFloors === "number" ? current.viewFloors : "all";
+      house.add(buildHouse(current.project, mode, current.showDimensions3d));
+      const changed = mode !== previousView;
+      const fromAll = previousView === "all";
+      previousView = mode;
       if (!fitted) {
         fit();
         fitted = true;
+        return;
       }
+      if (!changed) return;
+      const structure = house.getObjectByName("structure") ?? house;
+      const box = new THREE.Box3().setFromObject(structure);
+      if (box.isEmpty()) return;
+      const center = box.getCenter(new THREE.Vector3());
+      const shiftY = center.y - controls.target.y;
+      controls.target.y += shiftY;
+      camera.position.y += shiftY;
+      if (fromAll && mode !== "all") {
+        const offset = camera.position.clone().sub(controls.target);
+        const spherical = new THREE.Spherical().setFromVector3(offset);
+        if (spherical.phi > 1.05) {
+          spherical.phi = 0.92;
+          offset.setFromSpherical(spherical);
+          camera.position.copy(controls.target).add(offset);
+        }
+      }
+      camera.lookAt(controls.target);
+      controls.update();
     };
 
     const api: HouseViewApi = {
@@ -151,13 +175,15 @@ export function View3D() {
     rebuildRef.current?.();
   }, [editor.project, editor.viewFloors, editor.showDimensions3d]);
 
-  const active = floorOf(editor.project);
   const areaLines = useMemo(
-    () => buildingAreaLines(editor.project, editor.viewFloors),
-    [editor.project, editor.viewFloors],
+    () => buildingAreaLines(editor.project, "all"),
+    [editor.project],
   );
   const anyWalls = editor.project.floors.some((floor) => floor.walls.length > 0);
-  const showingCurrentEmpty = editor.viewFloors === "current" && active.walls.length === 0;
+  const isolated = typeof editor.viewFloors === "number"
+    ? editor.project.floors.find((floor) => floor.level === editor.viewFloors) ?? null
+    : null;
+  const showingCurrentEmpty = isolated != null && isolated.walls.length === 0;
 
   return (
     <div className="absolute inset-0 bg-[#d5e2ee]">

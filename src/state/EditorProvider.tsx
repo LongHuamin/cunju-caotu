@@ -30,7 +30,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   const [history, setHistory] = useState<History>({ project: boot.project, past: [], future: [] });
   const [tool, setToolState] = useState<Tool>(floorOf(boot.project).walls.length ? "select" : "wall");
   const [toolEpoch, setToolEpoch] = useState(0);
-  const [mode, setMode] = useState<Mode>("2d");
+  const [mode, setModeState] = useState<Mode>("2d");
   const [selection, setSelection] = useState<Selection>(null);
   const [grid, setGrid] = useState(boot.grid);
   const [ortho, setOrtho] = useState(boot.ortho);
@@ -46,7 +46,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   const [toast, setToast] = useState<string | null>(null);
   const [fitToken, setFitToken] = useState(0);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
-  const [viewFloors, setViewFloors] = useState<"all" | "current">("all");
+  const [viewFloors, setViewFloors] = useState<"all" | number>("all");
   const viewApi = useRef<HouseViewApi | null>(null);
   const coalesceRef = useRef<{ key: string; at: number } | null>(null);
   const toastTimer = useRef<number>(0);
@@ -123,7 +123,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   const replaceProject = useCallback((next: Project, message?: string) => {
     writeHistory(next);
     setSelection(null);
-    setMode("2d");
+    setModeState("2d");
     setFitToken((token) => token + 1);
     if (message) showToast(message);
   }, [showToast, writeHistory]);
@@ -168,6 +168,11 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     setToolState(next);
     setToolEpoch((epoch) => epoch + 1);
     if (next !== "select" && next !== "multi") setSelection(null);
+  }, []);
+
+  const setMode = useCallback((next: Mode) => {
+    setModeState(next);
+    if (next === "3d") setViewFloors("all");
   }, []);
 
   const value = useMemo<EditorContextValue>(() => ({
@@ -572,7 +577,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
             future: [],
           }));
           setSelection(null);
-          setMode("2d");
+          setModeState("2d");
           setToolState("wall");
           showToast("已清空，可以重新画。");
         },
@@ -633,6 +638,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     replaceProject,
     selection,
     setFloor,
+    setMode,
     setTool,
     showGhost,
     showDimensions3d,
