@@ -194,6 +194,7 @@ export function PlanCanvas() {
     if (!canvas) return;
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
+      if (editorRef.current.viewLocked) return;
       const rect = canvas.getBoundingClientRect();
       zoomAt(event.clientX - rect.left, event.clientY - rect.top, event.deltaY < 0 ? 1.08 : 0.92);
     };
@@ -214,7 +215,7 @@ export function PlanCanvas() {
   const guidesOf = (floor: FloorPlan) => floor.walls.map((wall) => ({ a: wall.a, b: wall.b }));
 
   const onPointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    if (event.button === 2) return;
+    if (event.button === 2 || editorRef.current.viewLocked) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (pointers.current.size >= 2) {
@@ -365,6 +366,7 @@ export function PlanCanvas() {
   };
 
   const onPointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
+    if (editorRef.current.viewLocked) return;
     if (!pointers.current.has(event.pointerId)) {
       updateHover(event);
       return;
@@ -864,21 +866,16 @@ export function PlanCanvas() {
         onContextMenu={(event) => event.preventDefault()}
       />
       <div className="pointer-events-none absolute inset-0">
-        <div className="absolute top-3 left-3 rounded-2xl bg-white/92 px-3 py-2 shadow-sm ring-1 ring-black/5">
-          {hasWalls ? (
-            <>
-              <div className="text-sm font-bold">面宽 {meters(bounds.maxX - bounds.minX)} · 进深 {meters(bounds.maxY - bounds.minY)}</div>
-              <div className="text-[11px] text-muted-foreground">墙中线 · 上方为北</div>
-            </>
-          ) : (
-            <div className="text-sm font-bold">上方为北</div>
-          )}
-        </div>
+        {hasWalls ? (
+          <div className="absolute top-3 left-16 text-sm font-bold text-[#241f1b] [text-shadow:0_0_6px_#f3eee6,0_0_2px_#f3eee6] md:left-3">
+            面宽 {meters(bounds.maxX - bounds.minX)} · 进深 {meters(bounds.maxY - bounds.minY)}
+          </div>
+        ) : null}
         <div className="absolute top-3 right-3 flex h-12 w-12 flex-col items-center justify-center rounded-full bg-white/92 text-xs font-bold shadow-sm ring-1 ring-black/5">
           <span className="text-base leading-none">北</span>
           <span className="-mt-0.5 text-[10px]">↑</span>
         </div>
-        <div className="pointer-events-auto absolute right-3 bottom-3 flex flex-col gap-2">
+        <div className="pointer-events-auto absolute right-3 bottom-3 hidden flex-col gap-2 md:flex">
           <Button type="button" variant="outline" className="step-btn bg-white" onClick={() => zoomAt(centerOf(canvasRef.current).x, centerOf(canvasRef.current).y, 1.2)} aria-label="放大">＋</Button>
           <Button type="button" variant="outline" className="step-btn bg-white" onClick={() => zoomAt(centerOf(canvasRef.current).x, centerOf(canvasRef.current).y, 1 / 1.2)} aria-label="缩小">－</Button>
           <Button type="button" variant="outline" className="h-11 rounded-xl bg-white px-3 font-bold" onClick={fit}>适应</Button>

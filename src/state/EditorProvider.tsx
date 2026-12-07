@@ -38,6 +38,13 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   const [defaultThickness, setDefaultThicknessState] = useState(boot.defaultThickness);
   const [showGhost, setShowGhost] = useState(boot.showGhost);
   const [showDimensions3d, setShowDimensions3d] = useState(boot.showDimensions3d);
+  const [viewLocked, setViewLockedState] = useState(() => {
+    try {
+      return localStorage.getItem("cunju-caotu-view-lock") === "1";
+    } catch {
+      return false;
+    }
+  });
   const [doorSize, setDoorSize] = useState({ width: 900, height: 2100, sill: 0 });
   const [windowSize, setWindowSize] = useState({ width: 1500, height: 1500, sill: 900 });
   const [fixtureSize, setFixtureSizeState] = useState({ ...FIXTURE_DEFAULTS });
@@ -72,6 +79,16 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 2800);
   }, []);
+
+  const setViewLocked = useCallback((locked: boolean) => {
+    setViewLockedState(locked);
+    try {
+      localStorage.setItem("cunju-caotu-view-lock", locked ? "1" : "0");
+    } catch {
+      // Drawing still works if this browser refuses storage.
+    }
+    if (locked) showToast("已锁定，避免误触；要画图请先解锁");
+  }, [showToast]);
 
   const historyRef = useRef(history);
   const favoritesRef = useRef(favorites);
@@ -218,6 +235,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     defaultThickness,
     showGhost,
     showDimensions3d,
+    viewLocked,
     doorSize,
     windowSize,
     fixtureSize,
@@ -401,6 +419,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     },
     setShowGhost,
     setShowDimensions3d,
+    setViewLocked,
     setFixtureSize: (kind: FixtureKind, patch) => {
       setFixtureSizeState((current) => ({
         ...current,
@@ -685,6 +704,8 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     setTool,
     showGhost,
     showDimensions3d,
+    viewLocked,
+    setViewLocked,
     showToast,
     toast,
     tool,

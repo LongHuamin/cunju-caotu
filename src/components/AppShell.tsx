@@ -60,6 +60,7 @@ export function AppShell() {
       <div className="shell-tools min-h-0">
         <Toolbar />
       </div>
+      <PhoneDock />
       <Dialog open={Boolean(editor.confirm)} onOpenChange={(open) => { if (!open) editor.closeConfirm(); }}>
         <DialogContent>
           <DialogHeader>
@@ -82,6 +83,43 @@ export function AppShell() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </div>
+  );
+}
+
+function PhoneDock() {
+  const editor = useEditor();
+  return (
+    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex justify-center px-3 pt-2 pb-[max(0.45rem,env(safe-area-inset-bottom))] md:hidden">
+      <div className="pointer-events-auto flex items-center gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          className="h-11 rounded-xl bg-white px-3 font-bold"
+          onClick={() => {
+            if (editor.mode === "3d") editor.viewApi.current?.reset();
+            else editor.requestFit();
+          }}
+        >
+          适应
+        </Button>
+        <Button
+          type="button"
+          variant={editor.viewLocked ? "default" : "outline"}
+          aria-pressed={editor.viewLocked}
+          className="h-11 rounded-xl bg-white px-3 font-bold data-[variant=default]:bg-primary"
+          onClick={() => editor.setViewLocked(!editor.viewLocked)}
+        >
+          锁定
+        </Button>
+        <Button
+          type="button"
+          className="look-3d h-11 rounded-xl px-3 font-bold"
+          onClick={() => editor.setMode(editor.mode === "2d" ? "3d" : "2d")}
+        >
+          {editor.mode === "2d" ? "看3D" : "看平面"}
+        </Button>
+      </div>
     </div>
   );
 }

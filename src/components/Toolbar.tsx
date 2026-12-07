@@ -95,23 +95,35 @@ export function Toolbar() {
     );
   }
 
-  return (
-    <div className="flex h-full min-h-0 flex-col border-r border-border bg-[#fbf7f1]">
-      {narrow ? (
-        <div className="shrink-0 border-b border-border p-1.5">
+  if (narrow) {
+    return (
+      <div className="pointer-events-auto max-h-[40vh] overflow-y-auto rounded-2xl border border-border bg-[#fbf7f1]/96 p-1.5 shadow-md">
+        <div className="flex flex-wrap items-center gap-1.5">
           <Button
             type="button"
             variant="outline"
-            className="tool-btn w-full bg-white"
+            className="tool-btn bg-white"
             aria-expanded
             onClick={() => setToolsOpen(false)}
           >
             <ChevronLeft />
             收起
           </Button>
+          {editor.mode === "2d" ? (
+            <DrawTools onPicked={collapseAfterPick} onFurnitureOpen={(value) => { furnitureOpen.current = value; }} />
+          ) : (
+            <ViewTools />
+          )}
+          <StoryHeight compact />
+          <MoreButton />
         </div>
-      ) : null}
-      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))] md:p-2">
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-full min-h-0 flex-col border-r border-border bg-[#fbf7f1]">
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2">
         <div className="grid grid-cols-1 gap-1.5">
           {editor.mode === "2d" ? (
             <DrawTools onPicked={collapseAfterPick} onFurnitureOpen={(value) => { furnitureOpen.current = value; }} />
@@ -211,7 +223,16 @@ function FurnitureButton({ onPicked, onOpenChange }: { onPicked: () => void; onO
   const placeBox = () => {
     const rect = buttonRef.current?.getBoundingClientRect();
     if (!rect) return;
-    setBox({ top: rect.top, left: rect.right + 8 });
+    const menuWidth = 148;
+    const narrowScreen = window.matchMedia(NARROW_QUERY).matches;
+    if (!narrowScreen) {
+      setBox({ top: rect.top, left: rect.right + 8 });
+      return;
+    }
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - menuWidth - 8));
+    const below = rect.bottom + 6;
+    const top = below + 220 > window.innerHeight ? Math.max(8, rect.top - 220) : below;
+    setBox({ top, left });
   };
   useEffect(() => {
     if (!open) return;
@@ -289,9 +310,19 @@ function ViewTools() {
   );
 }
 
-function StoryHeight() {
+function StoryHeight({ compact = false }: { compact?: boolean }) {
   const editor = useEditor();
   const floor = floorOf(editor.project);
+  if (compact) {
+    return (
+      <div className="flex h-11 items-center gap-1 rounded-xl border border-border bg-white px-2">
+        <span className="text-xs font-bold">层高</span>
+        <span className="text-sm font-bold tabular-nums">{formatMeters(floor.storyHeight)}</span>
+        <Button type="button" variant="outline" className="step-btn" aria-label="降低层高" onClick={() => editor.nudgeStory(-LIMITS.storyStep)}>－</Button>
+        <Button type="button" variant="outline" className="step-btn" aria-label="升高层高" onClick={() => editor.nudgeStory(LIMITS.storyStep)}>＋</Button>
+      </div>
+    );
+  }
   return (
     <div className="rounded-xl border border-border bg-white px-1 py-1.5 text-center">
       <div className="text-[11px] leading-none font-bold">层高</div>

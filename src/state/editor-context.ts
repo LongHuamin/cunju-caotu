@@ -30,6 +30,7 @@ export type EditorContextValue = {
   defaultThickness: number;
   showGhost: boolean;
   showDimensions3d: boolean;
+  viewLocked: boolean;
   doorSize: OpeningSize;
   windowSize: OpeningSize;
   fixtureSize: Record<FixtureKind, FixtureSize>;
@@ -75,6 +76,7 @@ export type EditorContextValue = {
   applyThicknessToFloor: () => void;
   setShowGhost: (show: boolean) => void;
   setShowDimensions3d: (show: boolean) => void;
+  setViewLocked: (locked: boolean) => void;
   setOpeningSize: (kind: OpeningKind, patch: Partial<OpeningSize>) => void;
   setFixtureSize: (kind: FixtureKind, patch: Partial<FixtureSize>) => void;
   patchFixture: (id: string, patch: Partial<Pick<Fixture, "width" | "depth" | "height" | "rotation">>) => void;

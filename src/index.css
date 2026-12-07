@@ -166,6 +166,7 @@ body {
 }
 
 @media (max-width: 767px) {
+  .app-shell,
   .app-shell.tools-collapsed {
     --tool-w: 0px;
     grid-template-columns: minmax(0, 1fr);
@@ -174,13 +175,13 @@ body {
       "stage";
   }
 
-  .app-shell.tools-collapsed .shell-tools {
+  .app-shell .shell-tools {
     position: fixed;
     z-index: 30;
-    top: calc(env(safe-area-inset-top) + 8rem);
+    top: calc(env(safe-area-inset-top) + 4.35rem);
     left: max(0.4rem, env(safe-area-inset-left));
-    width: auto;
-    min-width: 0;
+    width: max-content;
+    max-width: calc(100vw - 0.8rem - env(safe-area-inset-left) - env(safe-area-inset-right));
     height: auto;
     min-height: 0;
     margin: 0;
@@ -189,6 +190,15 @@ body {
     background: transparent;
     pointer-events: none;
     overflow: visible;
+  }
+
+  .app-shell:not(.tools-collapsed) .shell-tools {
+    right: max(0.4rem, env(safe-area-inset-right));
+    width: auto;
+  }
+
+  .shell-side {
+    padding-bottom: calc(4.4rem + env(safe-area-inset-bottom));
   }
 }
 
