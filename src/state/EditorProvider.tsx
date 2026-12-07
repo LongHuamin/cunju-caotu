@@ -87,7 +87,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     } catch {
       // Drawing still works if this browser refuses storage.
     }
-    if (locked) showToast("已锁定，避免误触；要画图请先解锁");
+    if (locked) showToast("已锁定，画好的线不会被误改；仍可缩放和转动查看。要改图请先解锁");
   }, [showToast]);
 
   const historyRef = useRef(history);

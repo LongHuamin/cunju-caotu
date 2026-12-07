@@ -9,6 +9,7 @@ import { hitTest } from "@/lib/hit";
 import { changeWallLength, moveVertex, translateWall, wallLength } from "@/lib/project";
 import { findRooms } from "@/lib/rooms";
 import type { Wall } from "@/lib/types";
+import { lockedGestureEditsPlan } from "@/lib/view-lock";
 
 function rect(w = 4000, h = 3000): Wall[] {
   return [
@@ -18,6 +19,23 @@ function rect(w = 4000, h = 3000): Wall[] {
     { id: "w", a: { x: 0, y: h }, b: { x: 0, y: 0 }, thickness: 240 },
   ];
 }
+
+describe("view lock", () => {
+  it("blocks drawing and moving geometry, and still allows a pan on empty space", () => {
+    expect(lockedGestureEditsPlan("wall", null, false)).toBe(true);
+    expect(lockedGestureEditsPlan("door", "wall", false)).toBe(true);
+    expect(lockedGestureEditsPlan("dimension", null, false)).toBe(true);
+    expect(lockedGestureEditsPlan("multi", null, false)).toBe(true);
+    expect(lockedGestureEditsPlan("select", "wall", false)).toBe(true);
+    expect(lockedGestureEditsPlan("select", "vertex", false)).toBe(true);
+    expect(lockedGestureEditsPlan("select", "opening", false)).toBe(true);
+    expect(lockedGestureEditsPlan("select", "fixture", false)).toBe(true);
+    expect(lockedGestureEditsPlan("select", "balcony", false)).toBe(true);
+    expect(lockedGestureEditsPlan("select", null, true)).toBe(true);
+    expect(lockedGestureEditsPlan("select", null, false)).toBe(false);
+    expect(lockedGestureEditsPlan("select", "room", false)).toBe(false);
+  });
+});
 
 describe("format and snap", () => {
   it("shows meters with two decimals", () => {

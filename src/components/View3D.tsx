@@ -11,7 +11,6 @@ import { Button } from "@/components/ui/button";
 export function View3D() {
   const editor = useEditor();
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const controlsRef = useRef<OrbitControls | null>(null);
   const [failed, setFailed] = useState(false);
   const live = useRef(editor);
   const rebuildRef = useRef<(() => void) | null>(null);
@@ -49,8 +48,6 @@ export function View3D() {
     const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 400);
     camera.position.set(12, 10, 14);
     const controls = new OrbitControls(camera, canvas);
-    controls.enabled = !live.current.viewLocked;
-    controlsRef.current = controls;
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
     controls.maxPolarAngle = Math.PI * 0.49;
@@ -170,14 +167,9 @@ export function View3D() {
       disposeObject(house);
       renderer.dispose();
       if (viewApi.current === api) viewApi.current = null;
-      controlsRef.current = null;
       rebuildRef.current = null;
     };
   }, []);
-
-  useEffect(() => {
-    if (controlsRef.current) controlsRef.current.enabled = !editor.viewLocked;
-  }, [editor.viewLocked]);
 
   useEffect(() => {
     rebuildRef.current?.();

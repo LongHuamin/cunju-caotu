@@ -6,6 +6,7 @@ import { angleFromHandle, fixtureCorners, fixturePose, isFixtureKind, resizeFixt
 import { FIXTURE_LABEL } from "@/lib/types";
 import { addSelectable, balconiesInRect, dimensionsInRect, fixturesInRect, hitDimension, hitTest, nearCorner, nearRotateHandle, toggleSelectable, wallsInRect } from "@/lib/hit";
 import { addWall, clampOpening, floorLabel, floorOf, moveVertex, neighborFloor, overlaps, placeOpening, translateWall, uid, withWalls } from "@/lib/project";
+import { lockedGestureEditsPlan, LOCKED_EDIT_TOAST } from "@/lib/view-lock";
 import type { Balcony, Fixture, FixtureKind } from "@/lib/types";
 import { findRooms } from "@/lib/rooms";
 import type { FloorPlan, Point } from "@/lib/types";
@@ -194,7 +195,6 @@ export function PlanCanvas() {
     if (!canvas) return;
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
-      if (editorRef.current.viewLocked) return;
       const rect = canvas.getBoundingClientRect();
       zoomAt(event.clientX - rect.left, event.clientY - rect.top, event.deltaY < 0 ? 1.08 : 0.92);
     };
@@ -215,7 +215,7 @@ export function PlanCanvas() {
   const guidesOf = (floor: FloorPlan) => floor.walls.map((wall) => ({ a: wall.a, b: wall.b }));
 
   const onPointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    if (event.button === 2 || editorRef.current.viewLocked) return;
+    if (event.button === 2) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (pointers.current.size >= 2) {
@@ -227,6 +227,22 @@ export function PlanCanvas() {
       return;
     }
     const current = editorRef.current;
+    if (current.viewLocked) {
+      const floor = floorOf(current.project);
+      const world = worldFromEvent(event);
+      const selectedId = current.selection?.type === "fixture" && current.selection.ids.length === 1 ? current.selection.ids[0] : null;
+      const selectedFixture = selectedId ? floor.fixtures.find((item) => item.id === selectedId) ?? null : null;
+      const selectedBalconyId = current.selection?.type === "balcony" && current.selection.ids.length === 1 ? current.selection.ids[0] : null;
+      const selectedBalcony = selectedBalconyId ? (floor.balconies ?? []).find((item) => item.id === selectedBalconyId) ?? null : null;
+      const onHandle = Boolean(
+        (selectedFixture && (nearCorner(world, fixtureCorners(selectedFixture), viewRef.current.scale) !== null || nearRotateHandle(world, selectedFixture, viewRef.current.scale)))
+        || (selectedBalcony && nearCorner(world, balconyQuad(selectedBalcony), viewRef.current.scale) !== null),
+      );
+      const hit = hitTest(world, floor, findRooms(floor.walls), viewRef.current.scale, { vertices: true });
+      if (lockedGestureEditsPlan(current.tool, hit?.type ?? null, onHandle)) current.showToast(LOCKED_EDIT_TOAST);
+      dragRef.current = { kind: "pan", pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+      return;
+    }
     const floor = floorOf(current.project);
     const world = worldFromEvent(event);
     if (current.tool === "dimension") {
@@ -366,7 +382,6 @@ export function PlanCanvas() {
   };
 
   const onPointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    if (editorRef.current.viewLocked) return;
     if (!pointers.current.has(event.pointerId)) {
       updateHover(event);
       return;
