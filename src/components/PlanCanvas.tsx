@@ -931,11 +931,26 @@ export function PlanCanvas() {
 
         {!hasWalls && !showCoach ? (
           <div className="pointer-events-none absolute inset-x-4 top-20 rounded-2xl bg-white/92 px-4 py-3 text-sm leading-6 shadow-sm ring-1 ring-black/5">
-            {otherHasWalls
-              ? editor.showGhost
-                ? `${floorLabel(active.level)}还是空的。绿色淡影是${floorLabel(below!.level)}，可以照着描，也可以在「更多」里把那一层复制上来。`
-                : `${floorLabel(active.level)}还是空的。可以在「更多」里把下一层复制上来。`
-              : "这一层还没有墙。点「画墙」，在格子上按住拖动。"}
+            {otherHasWalls ? (
+              editor.showGhost ? (
+                `${floorLabel(active.level)}还是空的。绿色淡影是${floorLabel(below!.level)}，可以照着描，也可以在「更多」里把下面那一层复制上来。`
+              ) : (
+                <div>
+                  <p>
+                    {floorLabel(active.level)}还是空的。{floorLabel(below!.level)}的墙线淡影关着，所以这里看不见。打开「更多」，把「显示另一层淡影」打开，就能照着描。也可以在「更多」里把下面那一层复制上来。
+                  </p>
+                  <button
+                    type="button"
+                    className="pointer-events-auto mt-2 h-10 rounded-xl bg-[#241f1b] px-3 text-sm font-bold text-white"
+                    onClick={() => editor.setShowGhost(true)}
+                  >
+                    打开淡影
+                  </button>
+                </div>
+              )
+            ) : (
+              "这一层还没有墙。点「画墙」，在格子上按住拖动。"
+            )}
           </div>
         ) : null}
       </div>

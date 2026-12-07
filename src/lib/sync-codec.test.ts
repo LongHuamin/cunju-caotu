@@ -57,5 +57,12 @@ describe("sync payload", () => {
     expect(parsed?.settings.project.floors.length).toBeGreaterThan(0);
     expect(parsed?.favorites).toEqual([]);
     expect(parseSyncDocument({ settings: { project: { no: true } } })).toBeNull();
+    const hidden = parseSyncDocument({
+      ...payload,
+      settings: { ...payload.settings, showGhost: false, showDimensions3d: false },
+    });
+    expect(hidden?.settings).not.toHaveProperty("showGhost");
+    expect(hidden?.settings).not.toHaveProperty("showDimensions3d");
+    expect(hidden?.settings.grid).toBe(100);
   });
 });

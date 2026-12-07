@@ -16,8 +16,6 @@ type Snapshot = {
   grid: number;
   ortho: boolean;
   defaultThickness: number;
-  showGhost: boolean;
-  showDimensions3d: boolean;
   favorites: Favorite[];
 };
 
@@ -101,7 +99,7 @@ async function putRoom(code: string, payload: unknown): Promise<RemoteRoom> {
 
 export function useFamilySync(input: {
   getSnapshot: () => Snapshot;
-  applyRemote: (settings: Omit<PersistedSettings, "coachSeen">, favorites: Favorite[]) => void;
+  applyRemote: (settings: Pick<PersistedSettings, "project" | "grid" | "ortho" | "defaultThickness">, favorites: Favorite[]) => void;
   showToast: (text: string) => void;
   askConfirm: (confirm: ConfirmState) => void;
 }): FamilySync {
@@ -147,8 +145,6 @@ export function useFamilySync(input: {
         grid: snapshot.grid,
         ortho: snapshot.ortho,
         defaultThickness: snapshot.defaultThickness,
-        showGhost: snapshot.showGhost,
-        showDimensions3d: snapshot.showDimensions3d,
       },
       favorites: snapshot.favorites,
     };

@@ -260,7 +260,10 @@ export function loadFavorites(): Favorite[] {
   }
 }
 
-export function parseSyncDocument(data: unknown): { settings: Omit<PersistedSettings, "coachSeen">; favorites: Favorite[] } | null {
+export function parseSyncDocument(data: unknown): {
+  settings: Pick<PersistedSettings, "project" | "grid" | "ortho" | "defaultThickness">;
+  favorites: Favorite[];
+} | null {
   if (!data || typeof data !== "object") return null;
   const record = data as { settings?: unknown; favorites?: unknown };
   const settings = parseSettings(record.settings);
@@ -272,8 +275,6 @@ export function parseSyncDocument(data: unknown): { settings: Omit<PersistedSett
       grid: settings.grid,
       ortho: settings.ortho,
       defaultThickness: settings.defaultThickness,
-      showGhost: settings.showGhost,
-      showDimensions3d: settings.showDimensions3d,
     },
     favorites: parseFavoriteList(record.favorites ?? []),
   };

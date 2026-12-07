@@ -75,10 +75,10 @@ export function EditorProvider({ children }: { children: ReactNode }) {
 
   const historyRef = useRef(history);
   const favoritesRef = useRef(favorites);
-  const settingsRef = useRef({ grid, ortho, defaultThickness, showGhost, showDimensions3d });
+  const settingsRef = useRef({ grid, ortho, defaultThickness });
   historyRef.current = history;
   favoritesRef.current = favorites;
-  settingsRef.current = { grid, ortho, defaultThickness, showGhost, showDimensions3d };
+  settingsRef.current = { grid, ortho, defaultThickness };
 
   const sync = useFamilySync({
     getSnapshot: () => ({
@@ -86,8 +86,6 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       grid: settingsRef.current.grid,
       ortho: settingsRef.current.ortho,
       defaultThickness: settingsRef.current.defaultThickness,
-      showGhost: settingsRef.current.showGhost,
-      showDimensions3d: settingsRef.current.showDimensions3d,
       favorites: favoritesRef.current,
     }),
     applyRemote: (settings, nextFavorites) => {
@@ -95,8 +93,6 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       setGrid(settings.grid);
       setOrtho(settings.ortho);
       setDefaultThicknessState(settings.defaultThickness);
-      setShowGhost(settings.showGhost);
-      setShowDimensions3d(settings.showDimensions3d);
       setFavorites(nextFavorites);
       setSelection(null);
     },
@@ -110,7 +106,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     sync.noteSettings();
-  }, [project, grid, ortho, defaultThickness, showGhost, showDimensions3d, sync.noteSettings]);
+  }, [project, grid, ortho, defaultThickness, sync.noteSettings]);
 
   useEffect(() => {
     writeFavorites(favorites);
