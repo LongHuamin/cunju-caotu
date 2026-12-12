@@ -1,4 +1,5 @@
 import { projectPoint, snapValue } from "@/lib/geometry";
+import { stairLayout } from "@/lib/stair";
 import { FIXTURE_DEFAULTS, FIXTURE_LABEL, type Fixture, type FixtureKind, type Point, type Wall } from "@/lib/types";
 
 export function isFixtureKind(value: string): value is FixtureKind {
@@ -6,7 +7,7 @@ export function isFixtureKind(value: string): value is FixtureKind {
 }
 
 const RANGE: Record<FixtureKind, { width: [number, number]; depth: [number, number]; height: [number, number] }> = {
-  stair: { width: [700, 1800], depth: [1400, 7000], height: [800, 4500] },
+  stair: { width: [700, 5200], depth: [1400, 9000], height: [800, 4500] },
   cabinet: { width: [400, 4800], depth: [300, 1200], height: [400, 4500] },
   sofa: { width: [1200, 3600], depth: [700, 1400], height: [400, 1400] },
   table: { width: [600, 3200], depth: [400, 1800], height: [400, 1200] },
@@ -97,7 +98,7 @@ export function resizeFixture(fixture: Fixture, corner: number, pointer: Point, 
     depth: snapValue(Math.max(0, alongDepth), grid),
     height: fixture.height,
   });
-  return {
+  const next: Fixture = {
     ...fixture,
     x: Math.round(ax + axis.x.x * sign.x * size.width / 2 + axis.y.x * sign.y * size.depth / 2),
     y: Math.round(ay + axis.x.y * sign.x * size.width / 2 + axis.y.y * sign.y * size.depth / 2),
@@ -105,6 +106,14 @@ export function resizeFixture(fixture: Fixture, corner: number, pointer: Point, 
     depth: size.depth,
     height: fixture.height,
     rotation: fixture.rotation,
+  };
+  if (fixture.kind !== "stair") return next;
+  const laid = stairLayout(next);
+  return {
+    ...next,
+    flightWidth: Math.round(laid.flightWidth),
+    flightLength: Math.round(laid.flightLength),
+    landingDepth: Math.round(laid.landingDepth),
   };
 }
 
@@ -127,14 +136,29 @@ export function fixturePose(
   raw: Point,
   walls: Wall[],
   grid: number,
-  size: { width: number; depth: number; height: number },
+  size: { width: number; depth: number; height: number; flightWidth?: number; flightLength?: number; landingDepth?: number },
 ): Omit<Fixture, "id" | "kind"> {
   const fitted = clampFixtureSize(kind, size.width ? size : FIXTURE_DEFAULTS[kind]);
   let x = snapValue(raw.x, grid);
   let y = snapValue(raw.y, grid);
   let rotation = 0;
   let nearest: { gap: number; point: Point; normal: Point; thickness: number } | null = null;
-  if (!BACK_TO_WALL[kind]) return { x, y, rotation, width: fitted.width, depth: fitted.depth, height: fitted.height };
+  const pose = (): Omit<Fixture, "id" | "kind"> => ({
+    x,
+    y,
+    rotation,
+    width: fitted.width,
+    depth: fitted.depth,
+    height: fitted.height,
+    ...(kind === "stair"
+      ? {
+          flightWidth: size.flightWidth,
+          flightLength: size.flightLength,
+          landingDepth: size.landingDepth,
+        }
+      : {}),
+  });
+  if (!BACK_TO_WALL[kind]) return pose();
   for (const wall of walls) {
     const projected = projectPoint(raw, wall.a, wall.b);
     if (projected.t <= 0.04 || projected.t >= 0.96 || projected.dist > 560) continue;
@@ -157,7 +181,7 @@ export function fixturePose(
     y = Math.round(nearest.point.y + nearest.normal.y * offset);
     rotation = snapAngle(Math.atan2(-nearest.normal.x, nearest.normal.y));
   }
-  return { x, y, rotation, width: fitted.width, depth: fitted.depth, height: fitted.height };
+  return pose();
 }
 
 function clamp(value: number, min: number, max: number): number {

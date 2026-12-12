@@ -5,6 +5,7 @@ import { PlanCanvas } from "@/components/PlanCanvas";
 import { Toolbar } from "@/components/Toolbar";
 import { TopBar } from "@/components/TopBar";
 import { View3D } from "@/components/View3D";
+import { toolAfterSpace } from "@/lib/keys";
 import { useEditor } from "@/state/editor-context";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,7 +23,13 @@ export function AppShell() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
+      if (event.key === " " || event.code === "Space") {
+        if (event.repeat || event.altKey || event.ctrlKey || event.metaKey || editor.confirm) return;
+        event.preventDefault();
+        editor.setTool(toolAfterSpace(editor.tool));
+        return;
+      }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
         event.preventDefault();
         if (event.shiftKey) editor.redo();

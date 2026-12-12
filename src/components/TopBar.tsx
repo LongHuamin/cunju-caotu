@@ -69,7 +69,7 @@ export function TopBar() {
                   {editor.favorites.length === 0 ? (
                     <p className="text-xs text-muted-foreground">还没有收藏。</p>
                   ) : editor.favorites.map((item) => (
-                    <div key={item.id} className="rounded-xl bg-[#f7f1e8] p-2">
+                    <div key={item.id} className={`rounded-xl p-2 ${editor.editingFavoriteId === item.id ? "bg-[#efe2cf] ring-2 ring-[#241f1b]" : "bg-[#f7f1e8]"}`}>
                       {renaming === item.id ? (
                         <Input
                           value={renameText}
@@ -87,10 +87,14 @@ export function TopBar() {
                           }}
                         />
                       ) : (
-                        <div className="text-sm font-bold">{item.name}</div>
+                        <div className="flex items-center gap-2">
+                          <div className="text-sm font-bold">{item.name}</div>
+                          {editor.editingFavoriteId === item.id ? <span className="text-[11px] font-bold text-[#8a4b32]">正在编辑</span> : null}
+                        </div>
                       )}
-                      <div className="mt-2 flex gap-1.5">
+                      <div className="mt-2 flex flex-wrap gap-1.5">
                         <Button type="button" className="h-9 flex-1 text-sm font-bold" onClick={() => { editor.openFavorite(item.id); setOpen(false); }}>打开</Button>
+                        <Button type="button" variant="outline" className="h-9 bg-white px-2 text-sm font-bold" onClick={() => editor.overwriteFavorite(item.id)}>覆盖保存</Button>
                         <Button type="button" variant="outline" className="h-9 bg-white px-2 text-sm font-bold" onClick={() => { setRenaming(item.id); setRenameText(item.name); }}>改名</Button>
                         <Button type="button" variant="outline" className="h-9 bg-white px-2 text-sm font-bold text-destructive" onClick={() => editor.deleteFavorite(item.id)}>删除</Button>
                       </div>

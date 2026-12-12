@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { balconyOpenEdges, balconyQuad } from "@/lib/balcony";
+import { stairLayout } from "@/lib/stair";
 import { boundsOfWalls, colorForKey, dist, formatArea, formatMeters, insetPolygon, projectPoint, wallSpans } from "@/lib/geometry";
 import { floorLabel, roomDisplayName } from "@/lib/project";
 import { findRooms } from "@/lib/rooms";
@@ -302,20 +303,43 @@ function addFixture(root: THREE.Group, fixture: Fixture, storyHeight: number, el
 }
 
 function addStair(group: THREE.Group, fixture: Fixture, storyHeight: number) {
-  const rise = Math.min(fixture.height, storyHeight) * M;
-  const run = fixture.depth * M;
-  const width = fixture.width * M;
-  const steps = Math.max(4, Math.min(20, Math.round(Math.min(fixture.height, storyHeight) / 165)));
-  const riser = rise / steps;
-  const tread = run / steps;
+  const layout = stairLayout({ ...fixture, height: Math.min(fixture.height, storyHeight) });
+  const flightW = layout.flightWidth * M;
+  const flightL = layout.flightLength * M;
+  const landing = layout.landingDepth * M;
+  const overallW = layout.overallWidth * M;
+  const overallD = layout.overallDepth * M;
+  const count = Math.max(1, layout.stepsPerFlight);
+  const riser = (layout.riser * M);
+  const tread = flightL / count;
   const material = new THREE.MeshStandardMaterial({ color: "#c4aa90", roughness: 0.86, metalness: 0 });
-  for (let index = 0; index < steps; index += 1) {
+  const z0 = -overallD / 2;
+  const leftX = -overallW / 2 + flightW / 2;
+  const rightX = overallW / 2 - flightW / 2;
+  for (let index = 0; index < count; index += 1) {
     const height = (index + 1) * riser;
     const box = new THREE.Mesh(
-      new THREE.BoxGeometry(width * 0.98, height, Math.max(0.04, tread * 0.96)),
+      new THREE.BoxGeometry(flightW * 0.96, height, Math.max(0.04, tread * 0.92)),
       material,
     );
-    box.position.set(0, height / 2, -run / 2 + index * tread + tread / 2);
+    box.position.set(leftX, height / 2, z0 + index * tread + tread / 2);
+    group.add(box);
+  }
+  const halfRise = count * riser;
+  const slab = Math.max(riser, 0.12);
+  const platform = new THREE.Mesh(
+    new THREE.BoxGeometry(overallW * 0.98, slab, Math.max(0.08, landing * 0.96)),
+    material,
+  );
+  platform.position.set(0, halfRise - slab / 2, z0 + flightL + landing / 2);
+  group.add(platform);
+  for (let index = 0; index < count; index += 1) {
+    const height = halfRise + (index + 1) * riser;
+    const box = new THREE.Mesh(
+      new THREE.BoxGeometry(flightW * 0.96, height, Math.max(0.04, tread * 0.92)),
+      material,
+    );
+    box.position.set(rightX, height / 2, z0 + flightL - index * tread - tread / 2);
     group.add(box);
   }
 }

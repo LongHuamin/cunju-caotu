@@ -67,6 +67,12 @@ export type Fixture = {
   width: number;
   depth: number;
   height: number;
+  /** One flight of a folded stair, millimeters. Missing on older saves. */
+  flightWidth?: number;
+  /** Length of one flight, not including the landing. */
+  flightLength?: number;
+  /** Middle turning landing depth. */
+  landingDepth?: number;
 };
 
 export type FloorPlan = {
@@ -127,8 +133,15 @@ export const LIMITS = {
 export const DOOR_DEFAULT = { width: 900, height: 2100, sill: 0 };
 export const WINDOW_DEFAULT = { width: 1500, height: 1500, sill: 900 };
 
-export const FIXTURE_DEFAULTS: Record<FixtureKind, { width: number; depth: number; height: number }> = {
-  stair: { width: 1100, depth: 3200, height: 3000 },
+export const FIXTURE_DEFAULTS: Record<FixtureKind, {
+  width: number;
+  depth: number;
+  height: number;
+  flightWidth?: number;
+  flightLength?: number;
+  landingDepth?: number;
+}> = {
+  stair: { width: 2280, depth: 3900, height: 3000, flightWidth: 1100, flightLength: 2700, landingDepth: 1200 },
   cabinet: { width: 1800, depth: 600, height: 2400 },
   sofa: { width: 2100, depth: 900, height: 820 },
   table: { width: 1400, depth: 800, height: 750 },

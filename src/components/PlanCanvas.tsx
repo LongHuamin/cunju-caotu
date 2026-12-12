@@ -7,6 +7,7 @@ import { FIXTURE_LABEL } from "@/lib/types";
 import { addSelectable, balconiesInRect, dimensionsInRect, fixturesInRect, hitDimension, hitTest, nearCorner, nearRotateHandle, toggleSelectable, wallsInRect } from "@/lib/hit";
 import { addWall, clampOpening, floorLabel, floorOf, moveVertex, neighborFloor, overlaps, placeOpening, translateWall, uid, withWalls } from "@/lib/project";
 import { lockedGestureEditsPlan, LOCKED_EDIT_TOAST } from "@/lib/view-lock";
+import { wallIdForModifierClick } from "@/lib/keys";
 import type { Balcony, Fixture, FixtureKind } from "@/lib/types";
 import { findRooms } from "@/lib/rooms";
 import type { FloorPlan, Point } from "@/lib/types";
@@ -222,11 +223,22 @@ export function PlanCanvas() {
       beginPinch();
       return;
     }
-    if (event.button === 1 || event.altKey) {
+    if (event.button === 1) {
       dragRef.current = { kind: "pan", pointerId: event.pointerId, x: event.clientX, y: event.clientY };
       return;
     }
     const current = editorRef.current;
+    if ((event.altKey || event.metaKey) && !current.viewLocked && (current.tool === "wall" || current.tool === "select")) {
+      const floor = floorOf(current.project);
+      const world = worldFromEvent(event);
+      const hit = hitTest(world, floor, findRooms(floor.walls), viewRef.current.scale, { vertices: true });
+      const wallId = wallIdForModifierClick(hit);
+      dragRef.current = null;
+      if (wallId) current.toggleWall(wallId);
+      else dragRef.current = { kind: "pan", pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+      redraw();
+      return;
+    }
     if (current.viewLocked) {
       const floor = floorOf(current.project);
       const world = worldFromEvent(event);

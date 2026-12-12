@@ -1,5 +1,6 @@
 import { balconyOpenEdges, balconyQuad } from "@/lib/balcony";
 import { fixtureAxes, fixtureCorners, rotateHandlePoint } from "@/lib/fixtures";
+import { stairLayout } from "@/lib/stair";
 import { colorForKey, dimensionDisplay, formatArea, formatMeters, parallelOffsets, wallSpans, type OffsetDim } from "@/lib/geometry";
 import { roomDisplayName } from "@/lib/project";
 import { FIXTURE_LABEL, ROOM_COLORS, type Balcony, type Fixture, type FloorPlan, type Opening, type Point, type Selection, type Wall } from "@/lib/types";
@@ -160,7 +161,7 @@ function drawFixture(ctx: CanvasRenderingContext2D, fixture: Fixture, view: View
   ctx.rect(-width / 2, -depth / 2, width, depth);
   ctx.fill();
   ctx.stroke();
-  if (fixture.kind === "stair") drawStairSymbol(ctx, width, depth);
+  if (fixture.kind === "stair") drawStairSymbol(ctx, fixture, width, depth);
   else if (fixture.kind === "cabinet") drawWardrobeSymbol(ctx, width, depth);
   else if (fixture.kind === "sofa") drawSofaSymbol(ctx, width, depth);
   else if (fixture.kind === "table") drawTableSymbol(ctx, width, depth);
@@ -182,26 +183,39 @@ function drawFixture(ctx: CanvasRenderingContext2D, fixture: Fixture, view: View
   ctx.restore();
 }
 
-function drawStairSymbol(ctx: CanvasRenderingContext2D, width: number, depth: number) {
-  const treads = Math.max(4, Math.min(14, Math.round(depth / 14)));
-  ctx.beginPath();
+function drawStairSymbol(ctx: CanvasRenderingContext2D, fixture: Fixture, width: number, depth: number) {
+  const layout = stairLayout(fixture);
+  const land = depth * (layout.landingDepth / layout.overallDepth);
+  const flight = depth - land;
+  const gap = width * (layout.gap / layout.overallWidth);
+  const flightW = (width - gap) / 2;
+  const y0 = -depth / 2;
+  const left = -width / 2;
+  const right = width / 2 - flightW;
   ctx.strokeStyle = "#5c4636";
   ctx.lineWidth = 1;
-  for (let index = 1; index < treads; index += 1) {
-    const y = -depth / 2 + (depth * index) / treads;
-    ctx.moveTo(-width / 2 + 3, y);
-    ctx.lineTo(width / 2 - 3, y);
+  ctx.beginPath();
+  for (let index = 1; index < layout.stepsPerFlight; index += 1) {
+    const y = y0 + (flight * index) / layout.stepsPerFlight;
+    ctx.moveTo(left + 2, y);
+    ctx.lineTo(left + flightW - 2, y);
+    ctx.moveTo(right + 2, y);
+    ctx.lineTo(right + flightW - 2, y);
   }
   ctx.stroke();
-  const tip = depth / 2 - 8;
+  ctx.strokeRect(left + 2, y0 + flight, width - 4, Math.max(4, land - 3));
   ctx.beginPath();
-  ctx.moveTo(0, -depth / 2 + 10);
-  ctx.lineTo(0, tip - 8);
+  ctx.moveTo(left + flightW / 2, y0 + 8);
+  ctx.lineTo(left + flightW / 2, y0 + flight - 4);
+  ctx.lineTo(right + flightW / 2, y0 + flight - 4);
+  ctx.lineTo(right + flightW / 2, y0 + 16);
   ctx.stroke();
+  const tipX = right + flightW / 2;
+  const tipY = y0 + 6;
   ctx.beginPath();
-  ctx.moveTo(0, tip);
-  ctx.lineTo(-7, tip - 12);
-  ctx.lineTo(7, tip - 12);
+  ctx.moveTo(tipX, tipY);
+  ctx.lineTo(tipX - 6, tipY + 10);
+  ctx.lineTo(tipX + 6, tipY + 10);
   ctx.closePath();
   ctx.fillStyle = "#5c4636";
   ctx.fill();

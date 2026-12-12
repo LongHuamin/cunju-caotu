@@ -173,6 +173,7 @@ function parseFixture(data: unknown): Fixture | null {
     height: typeof fixture.height === "number" ? fixture.height : fallback.height,
   });
   const rotation = typeof fixture.rotation === "number" && Number.isFinite(fixture.rotation) ? fixture.rotation : 0;
+  const stair = kind === "stair" ? readStairParts(fixture) : {};
   return {
     id: String(fixture.id),
     kind,
@@ -180,6 +181,16 @@ function parseFixture(data: unknown): Fixture | null {
     y: Math.round(fixture.y),
     rotation,
     ...size,
+    ...stair,
+  };
+}
+
+function readStairParts(fixture: Partial<Fixture>): Pick<Fixture, "flightWidth" | "flightLength" | "landingDepth"> {
+  const part = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? Math.round(value) : undefined);
+  return {
+    ...(part(fixture.flightWidth) != null ? { flightWidth: part(fixture.flightWidth) } : {}),
+    ...(part(fixture.flightLength) != null ? { flightLength: part(fixture.flightLength) } : {}),
+    ...(part(fixture.landingDepth) != null ? { landingDepth: part(fixture.landingDepth) } : {}),
   };
 }
 
@@ -302,6 +313,12 @@ function parseFavorite(item: unknown): Favorite | null {
     savedAt: typeof record.savedAt === "number" ? record.savedAt : Date.now(),
     project,
   };
+}
+
+export function replaceFavoriteProject(favorites: Favorite[], id: string, project: Project, savedAt: number): Favorite[] | null {
+  if (!favorites.some((item) => item.id === id)) return null;
+  const snapshot = JSON.parse(JSON.stringify(project)) as Project;
+  return favorites.map((item) => (item.id === id ? { ...item, project: snapshot, savedAt } : item));
 }
 
 export function writeFavorites(favorites: Favorite[]) {

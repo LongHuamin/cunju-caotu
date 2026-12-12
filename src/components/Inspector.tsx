@@ -3,6 +3,7 @@ import { formatArea, formatMeters } from "@/lib/geometry";
 import { floorOf, roomDisplayName, wallLength } from "@/lib/project";
 import { findRooms } from "@/lib/rooms";
 import { FIXTURE_LABEL, LIMITS, ROOM_NAME_PRESETS, type FixtureKind } from "@/lib/types";
+import { stairLayout } from "@/lib/stair";
 import { useEditor } from "@/state/editor-context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -96,13 +97,17 @@ export function Inspector() {
           <Button type="button" variant="outline" className="h-11 flex-1 bg-white font-bold" onClick={() => editor.patchFixture(fixture.id, { rotation: fixture.rotation - Math.PI / 12 })}>左转</Button>
           <Button type="button" variant="outline" className="h-11 flex-1 bg-white font-bold" onClick={() => editor.patchFixture(fixture.id, { rotation: fixture.rotation + Math.PI / 12 })}>右转</Button>
         </div>
-        <FixtureFields
-          kind={fixture.kind}
-          width={fixture.width}
-          depth={fixture.depth}
-          height={fixture.height}
-          onChange={(patch) => editor.patchFixture(fixture.id, patch)}
-        />
+        {fixture.kind === "stair" ? (
+          <StairFields source={fixture} onChange={(patch) => editor.patchFixture(fixture.id, patch)} />
+        ) : (
+          <FixtureFields
+            kind={fixture.kind}
+            width={fixture.width}
+            depth={fixture.depth}
+            height={fixture.height}
+            onChange={(patch) => editor.patchFixture(fixture.id, patch)}
+          />
+        )}
       </section>
     );
   }
@@ -290,14 +295,44 @@ function FixtureMetrics({ kind }: { kind: FixtureKind }) {
         <h2 className="text-base font-bold">放{FIXTURE_LABEL[kind]}</h2>
         <p className="text-xs text-muted-foreground">
           {kind === "stair"
-            ? "点在地面上放下一段直跑楼梯。提升高度一般等于层高，立体图里会接到上一层。"
+            ? "点在地面上放下折叠双跑楼梯。两跑之间有平台，默认平台深 1.2 米、单跑长 2.7 米。提升高度一般等于层高。"
             : kind === "table" || kind === "stool"
               ? "点在地面上放下。尺寸按毫米填写，高度会留下来。"
               : "点在地面上放下。靠近墙时，背面或床头会贴着墙。选中后可以改毫米尺寸。"}
         </p>
       </div>
-      <FixtureFields kind={kind} width={size.width} depth={size.depth} height={size.height} onChange={(patch) => editor.setFixtureSize(kind, patch)} />
+      {kind === "stair" ? (
+        <StairFields
+          source={size}
+          onChange={(patch) => editor.setFixtureSize("stair", patch)}
+        />
+      ) : (
+        <FixtureFields kind={kind} width={size.width} depth={size.depth} height={size.height} onChange={(patch) => editor.setFixtureSize(kind, patch)} />
+      )}
     </section>
+  );
+}
+
+function StairFields({
+  source,
+  onChange,
+}: {
+  source: { width: number; depth: number; height: number; flightWidth?: number; flightLength?: number; landingDepth?: number };
+  onChange: (patch: { flightWidth?: number; flightLength?: number; landingDepth?: number; height?: number }) => void;
+}) {
+  const layout = stairLayout(source);
+  const fields = [
+    { label: "单跑宽度", value: Math.round(layout.flightWidth), key: "flightWidth" as const },
+    { label: "梯段长度", value: Math.round(layout.flightLength), key: "flightLength" as const },
+    { label: "平台深度", value: Math.round(layout.landingDepth), key: "landingDepth" as const },
+    { label: "提升", value: source.height, key: "height" as const },
+  ];
+  return (
+    <div className="flex flex-wrap gap-2">
+      {fields.map((field) => (
+        <MmField key={field.label} label={field.label} value={field.value} onCommit={(mm) => onChange({ [field.key]: mm })} />
+      ))}
+    </div>
   );
 }
 

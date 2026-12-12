@@ -17,7 +17,8 @@ import {
   uid,
   withWalls,
 } from "@/lib/project";
-import { emptySettings, loadFavorites, loadPersisted, parseProjectFile, savePersisted, serializeProject, writeFavorites, type Favorite } from "@/lib/storage";
+import { emptySettings, loadFavorites, loadPersisted, parseProjectFile, replaceFavoriteProject, savePersisted, serializeProject, writeFavorites, type Favorite } from "@/lib/storage";
+import { buildStairBox, stairLayout } from "@/lib/stair";
 import { clampFixtureSize, snapAngle } from "@/lib/fixtures";
 import { FIXTURE_DEFAULTS, LIMITS, MAX_FLOORS, type FixtureKind, type FloorPlan, type Mode, type Opening, type Project, type Selection, type Tool } from "@/lib/types";
 import type { HouseViewApi } from "@/lib/view-api";
@@ -49,6 +50,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   const [windowSize, setWindowSize] = useState({ width: 1500, height: 1500, sill: 900 });
   const [fixtureSize, setFixtureSizeState] = useState({ ...FIXTURE_DEFAULTS });
   const [favorites, setFavorites] = useState<Favorite[]>(() => loadFavorites());
+  const [editingFavoriteId, setEditingFavoriteId] = useState<string | null>(null);
   const [coachSeen, setCoachSeen] = useState(boot.coachSeen);
   const [moreOpen, setMoreOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -423,7 +425,9 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     setFixtureSize: (kind: FixtureKind, patch) => {
       setFixtureSizeState((current) => ({
         ...current,
-        [kind]: clampFixtureSize(kind, { ...current[kind], ...patch }),
+        [kind]: kind === "stair"
+          ? stairPlacementSize(current.stair, patch)
+          : clampFixtureSize(kind, { ...current[kind], ...patch }),
       }));
     },
     patchFixture: (id, patch) => {
@@ -431,12 +435,22 @@ export function EditorProvider({ children }: { children: ReactNode }) {
         ...floor,
         fixtures: floor.fixtures.map((item) => {
           if (item.id !== id) return item;
+          const rotation = patch.rotation === undefined ? item.rotation : snapAngle(patch.rotation);
+          if (item.kind === "stair" && (patch.flightWidth != null || patch.flightLength != null || patch.landingDepth != null || patch.height != null)) {
+            const laid = stairLayout(item);
+            const box = buildStairBox({
+              flightWidth: patch.flightWidth ?? laid.flightWidth,
+              flightLength: patch.flightLength ?? laid.flightLength,
+              landingDepth: patch.landingDepth ?? laid.landingDepth,
+              height: patch.height ?? item.height,
+            });
+            return { ...item, ...box, rotation };
+          }
           const size = clampFixtureSize(item.kind, {
             width: patch.width ?? item.width,
             depth: patch.depth ?? item.depth,
             height: patch.height ?? item.height,
           });
-          const rotation = patch.rotation === undefined ? item.rotation : snapAngle(patch.rotation);
           return { ...item, ...size, rotation };
         }),
       }), { coalesce: `fix-${id}-${Object.keys(patch).join("")}`, selection: { type: "fixture", ids: [id] } });
@@ -515,6 +529,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       }
     },
     favorites,
+    editingFavoriteId,
     saveFavorite: (name: string) => {
       const trimmed = name.trim().slice(0, 24);
       if (!trimmed) {
@@ -526,6 +541,21 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       setFavorites((current) => [{ id: uid("fav"), name: trimmed, savedAt: Date.now(), project: snapshot }, ...current].slice(0, 40));
       showToast(`已收藏「${trimmed}」。`);
     },
+    overwriteFavorite: (id: string) => {
+      const favorite = favorites.find((item) => item.id === id);
+      if (!favorite) return;
+      const snapshot = JSON.parse(JSON.stringify(project)) as Project;
+      setConfirm({
+        title: `覆盖「${favorite.name}」？`,
+        body: "会用现在画的图替换这份收藏。原来收藏的内容会被换掉。",
+        confirmLabel: "覆盖保存",
+        action: () => {
+          sync.beforeFavorite();
+          setFavorites((current) => replaceFavoriteProject(current, id, snapshot, Date.now()) ?? current);
+          showToast(`已覆盖保存「${favorite.name}」。`);
+        },
+      });
+    },
     renameFavorite: (id: string, name: string) => {
       const trimmed = name.trim().slice(0, 24);
       if (!trimmed) return;
@@ -535,6 +565,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     deleteFavorite: (id: string) => {
       sync.beforeFavorite();
       setFavorites((current) => current.filter((item) => item.id !== id));
+      setEditingFavoriteId((current) => (current === id ? null : current));
       showToast("已删除这份收藏。");
     },
     openFavorite: (id: string) => {
@@ -543,6 +574,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       const snapshot = JSON.parse(JSON.stringify(favorite.project)) as Project;
       const run = () => {
         replaceProject(snapshot, `已打开「${favorite.name}」。`);
+        setEditingFavoriteId(favorite.id);
       };
       const same = JSON.stringify(project) === JSON.stringify(favorite.project);
       if (same || !project.floors.some((floor) => !floorIsEmpty(floor))) {
@@ -681,6 +713,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   }), [
     applyFloor,
     favorites,
+    editingFavoriteId,
     coachSeen,
     confirm,
     defaultThickness,
@@ -722,6 +755,19 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   ]);
 
   return <EditorContext.Provider value={value}>{children}</EditorContext.Provider>;
+}
+
+function stairPlacementSize(
+  prev: { width: number; depth: number; height: number; flightWidth?: number; flightLength?: number; landingDepth?: number },
+  patch: { flightWidth?: number; flightLength?: number; landingDepth?: number; height?: number },
+) {
+  const laid = stairLayout(prev);
+  return buildStairBox({
+    flightWidth: patch.flightWidth ?? laid.flightWidth,
+    flightLength: patch.flightLength ?? laid.flightLength,
+    landingDepth: patch.landingDepth ?? laid.landingDepth,
+    height: patch.height ?? prev.height,
+  });
 }
 
 function validSelection(current: Project, selection: Selection): Selection {

@@ -4,7 +4,14 @@ import type { Favorite } from "@/lib/storage";
 import type { Balcony, Fixture, FixtureKind, FloorId, FloorPlan, Mode, Opening, OpeningKind, Project, Selection, Tool } from "@/lib/types";
 
 export type OpeningSize = { width: number; height: number; sill: number; double?: boolean };
-export type FixtureSize = { width: number; depth: number; height: number };
+export type FixtureSize = {
+  width: number;
+  depth: number;
+  height: number;
+  flightWidth?: number;
+  flightLength?: number;
+  landingDepth?: number;
+};
 
 export type ConfirmState = {
   title: string;
@@ -53,7 +60,9 @@ export type EditorContextValue = {
   addFloor: () => void;
   removeActiveFloor: () => void;
   favorites: Favorite[];
+  editingFavoriteId: string | null;
   saveFavorite: (name: string) => void;
+  overwriteFavorite: (id: string) => void;
   renameFavorite: (id: string, name: string) => void;
   deleteFavorite: (id: string) => void;
   openFavorite: (id: string) => void;
@@ -79,7 +88,7 @@ export type EditorContextValue = {
   setViewLocked: (locked: boolean) => void;
   setOpeningSize: (kind: OpeningKind, patch: Partial<OpeningSize>) => void;
   setFixtureSize: (kind: FixtureKind, patch: Partial<FixtureSize>) => void;
-  patchFixture: (id: string, patch: Partial<Pick<Fixture, "width" | "depth" | "height" | "rotation">>) => void;
+  patchFixture: (id: string, patch: Partial<Pick<Fixture, "width" | "depth" | "height" | "rotation" | "flightWidth" | "flightLength" | "landingDepth">>) => void;
   patchBalcony: (id: string, patch: Partial<Pick<Balcony, "depth" | "railing">>) => void;
   setMoreOpen: (open: boolean) => void;
   dismissCoach: () => void;
